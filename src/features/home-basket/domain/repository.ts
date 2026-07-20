@@ -47,7 +47,11 @@ export interface CreateReminderInput {
 }
 
 export interface HomeBasketRepository {
-  subscribe(householdId: string, listener: (snapshot: HomeBasketSnapshot) => void): () => void;
+  subscribe(
+    householdId: string,
+    listener: (snapshot: HomeBasketSnapshot) => void,
+    onError?: (error: Error) => void
+  ): () => void;
   updateCurrencyCode(householdId: string, currencyCode: string): Promise<void>;
   updateBudgetCycleAnchorDay(householdId: string, budgetCycleAnchorDay: number): Promise<void>;
   updateMonthlyBudget(householdId: string, monthlyBudgetCents: number): Promise<void>;
@@ -56,9 +60,19 @@ export interface HomeBasketRepository {
     currentOwnerMemberId: string,
     nextOwnerMemberId: string
   ): Promise<void>;
+  removeMember(
+    householdId: string,
+    currentOwnerMemberId: string,
+    memberId: string
+  ): Promise<void>;
   addItem(householdId: string, input: AddItemInput): Promise<void>;
   addItemsBatch(householdId: string, inputs: AddItemInput[]): Promise<void>;
   updateItem(householdId: string, itemId: string, input: UpdateItemInput): Promise<void>;
+  increaseItemQuantity(
+    householdId: string,
+    itemId: string,
+    addedQuantity: string
+  ): Promise<string>;
   deleteItem(householdId: string, itemId: string): Promise<void>;
   setItemStatus(householdId: string, itemId: string, status: ShoppingItemStatus): Promise<void>;
   toggleItemStatus(householdId: string, itemId: string): Promise<void>;

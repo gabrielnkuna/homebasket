@@ -107,6 +107,17 @@ service cloud.firestore {
         request.resource.data.monthlyBudgetCents >= 0;
     }
 
+    function validHouseholdShopperUpdate(householdId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'shopperOfWeekMemberId'
+        ]) &&
+        request.resource.data.shopperOfWeekMemberId is string &&
+        memberExistsNowOrAfter(
+          householdId,
+          request.resource.data.shopperOfWeekMemberId
+        );
+    }
+
     function validMemberShape(memberId) {
       return request.resource.data.keys().hasOnly([
           'name',
@@ -158,7 +169,7 @@ service cloud.firestore {
         exists(householdPath(householdId));
     }
 
-    function validUserMembership(userId) {
+    function validUserMembership() {
       return request.resource.data.keys().hasOnly([
           'authUserId',
           'householdId',
@@ -315,7 +326,8 @@ service cloud.firestore {
     match /households/{householdId} {
       allow read: if isHouseholdMember(householdId);
       allow create: if isSignedIn() && validHouseholdCreate();
-      allow update: if isHouseholdOwner(householdId) && validHouseholdSettingsUpdate();
+      allow update: if isHouseholdOwner(householdId) &&
+        (validHouseholdSettingsUpdate() || validHouseholdShopperUpdate(householdId));
       allow delete: if false;
 
       match /members/{memberId} {
@@ -326,7 +338,8 @@ service cloud.firestore {
           (validOwnerBootstrap(householdId, memberId) || validInviteJoin(householdId));
         allow update: if isHouseholdOwner(householdId) &&
           validMemberRoleUpdate(householdId, memberId);
-        allow delete: if false;
+        allow delete: if isHouseholdOwner(householdId) &&
+          resource.data.role != 'Owner';
       }
 
       match /items/{itemId} {
@@ -369,8 +382,10 @@ service cloud.firestore {
 
     match /userMemberships/{userId} {
       allow read: if isSignedInAs(userId);
-      allow create, update: if isSignedInAs(userId) && validUserMembership(userId);
-      allow delete: if false;
+      allow create, update: if isSignedInAs(userId) && validUserMembership();
+      allow delete: if isSignedIn() &&
+        resource.data.householdId is string &&
+        isHouseholdOwner(resource.data.householdId);
     }
   }
 }

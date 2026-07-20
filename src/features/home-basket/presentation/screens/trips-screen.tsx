@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -7,6 +8,7 @@ import * as Linking from 'expo-linking';
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { buildTripPurchasedItems } from '@/features/home-basket/application/trip-purchased-items';
 import { buildTripsScreenModel } from '@/features/home-basket/presentation/selectors';
+import { HouseholdInviteAction } from '@/features/home-basket/presentation/components/household-invite-action';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
 import { canAnalyzeReceipts } from '@/features/home-basket/infrastructure/receipt-analysis';
 import {
@@ -33,6 +35,7 @@ export default function TripsScreen() {
     standardReadAvailable: canAnalyzeReceipts,
   });
   const snapshot = useHomeBasketStore((state) => state.snapshot);
+  const invite = useHomeBasketStore((state) => state.invite);
   const selectedMemberId = useHomeBasketStore((state) => state.selectedMemberId);
   const setFilter = useHomeBasketStore((state) => state.setFilter);
   const setSelectedMember = useHomeBasketStore((state) => state.setSelectedMember);
@@ -49,6 +52,7 @@ export default function TripsScreen() {
   const pickTripReceipt = useHomeBasketStore((state) => state.pickTripReceipt);
   const analyzeTripReceipt = useHomeBasketStore((state) => state.analyzeTripReceipt);
   const clearTripReceipt = useHomeBasketStore((state) => state.clearTripReceipt);
+  const createInvite = useHomeBasketStore((state) => state.createInvite);
   const isSaving = useHomeBasketStore((state) => state.isSaving);
   const isAnalyzingReceipt = useHomeBasketStore((state) => state.isAnalyzingReceipt);
   const error = useHomeBasketStore((state) => state.error);
@@ -83,7 +87,7 @@ export default function TripsScreen() {
       const latestState = useHomeBasketStore.getState();
 
       if (!latestState.error) {
-        router.replace('/');
+        router.replace('/app');
       }
     },
     [addTripItemsBackToBasket, router, setFilter]
@@ -96,7 +100,7 @@ export default function TripsScreen() {
       const latestState = useHomeBasketStore.getState();
 
       if (!latestState.error) {
-        router.replace('/');
+        router.replace('/app');
       }
     },
     [addTripItemBackToBasket, router, setFilter]
@@ -107,7 +111,7 @@ export default function TripsScreen() {
   const handleAddShoppingItemFromPurchases = React.useCallback(() => {
     setFilter('all');
     router.navigate({
-      pathname: '/',
+      pathname: '/app',
       params: { addItem: String(Date.now()) },
     });
   }, [router, setFilter]);
@@ -161,6 +165,14 @@ export default function TripsScreen() {
     <ScreenShell
       eyebrow="Purchases"
       title="Record a purchase"
+      headerAccessory={
+        <HouseholdInviteAction
+          householdName={snapshot.household.name}
+          inviteCode={invite?.code}
+          disabled={isSaving}
+          onCreateInvite={createInvite}
+        />
+      }
       swipeNavigationEnabled
       scrollTargetOffset={96}
       scrollTargetRef={readyItemsSectionRef}
@@ -203,7 +215,8 @@ export default function TripsScreen() {
 
       <SectionCard
         title="Record this purchase"
-        description="Use the acting member flow here so each purchase stays linked to the shopper.">
+        description="Keep the purchase linked to the household member who shopped."
+        icon={<Ionicons name="receipt-outline" size={20} color={theme.primaryStrong} />}>
         <View style={styles.rowWrap}>
           {snapshot.members.map((member) => (
             <PillButton
@@ -432,7 +445,7 @@ export default function TripsScreen() {
                     style={[
                       styles.tripDraftCard,
                       {
-                        backgroundColor: theme.surface,
+                        backgroundColor: theme.primarySoft,
                         borderColor: theme.border,
                       },
                     ]}>
@@ -459,7 +472,7 @@ export default function TripsScreen() {
                         </View>
                       </View>
                       <ActionButton
-                        label="Move back to pending"
+                        label="Move back to active"
                         tone="secondary"
                         onPress={() => void toggleItemStatus(item.id)}
                         disabled={isSaving || isAnalyzingReceipt}
@@ -633,7 +646,8 @@ export default function TripsScreen() {
 
       <SectionCard
         title="Recent purchases"
-        description="A lightweight spend trail for the household, without item-level budgeting complexity.">
+        description="The household's recent purchase history."
+        icon={<Ionicons name="time-outline" size={20} color={theme.primaryStrong} />}>
         {snapshot.trips.length === 0 ? (
           <Text style={[styles.emptyMessage, { color: theme.textMuted }]}>
             Your first recorded purchase will appear here.

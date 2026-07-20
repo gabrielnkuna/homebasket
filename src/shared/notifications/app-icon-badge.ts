@@ -5,7 +5,9 @@ export async function syncPendingItemsBadgeCountAsync(_pendingItemsCount: number
 export async function getAppIconBadgeDebugInfoAsync(_pendingItemsCount: number) {
   return {
     badgeCount: 0,
+    reportedBadgeCount: 0,
     directBadgeSet: false,
+    statusNotificationActive: false,
     permissionGranted: false,
     channelReady: false,
     platform: 'web',

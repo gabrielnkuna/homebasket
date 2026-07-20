@@ -19,6 +19,8 @@ import {
 
 import { Colors, Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
+import { HOME_BASKET_ROUTES } from '@/shared/config/app-links';
+import { trackPageView } from '@/shared/analytics/analytics-service';
 import { BrandBadge, BrandNavLockup } from '@/shared/ui';
 
 export default function AppTabs() {
@@ -38,6 +40,10 @@ export default function AppTabs() {
     }
   }, [clearError, pathname]);
 
+  React.useEffect(() => {
+    trackPageView(pathname);
+  }, [pathname]);
+
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
@@ -47,13 +53,13 @@ export default function AppTabs() {
             {isCompactHeader ? <BrandBadge size={34} /> : <BrandNavLockup />}
           </View>
 
-          <TabTrigger name="list" href="/" asChild>
+          <TabTrigger name="list" href={HOME_BASKET_ROUTES.app} asChild>
             <TabButton compact={isCompactHeader}>List</TabButton>
           </TabTrigger>
-          <TabTrigger name="purchases" href="/purchases" asChild>
+          <TabTrigger name="purchases" href={HOME_BASKET_ROUTES.purchases} asChild>
             <TabButton compact={isCompactHeader}>Purchases</TabButton>
           </TabTrigger>
-          <TabTrigger name="household" href="/household" asChild>
+          <TabTrigger name="household" href={HOME_BASKET_ROUTES.household} asChild>
             <TabButton compact={isCompactHeader}>Household</TabButton>
           </TabTrigger>
         </CustomTabList>

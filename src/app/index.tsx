@@ -1,1 +1,5 @@
-export { default } from '@/features/home-basket/presentation/screens/home-screen';
+import { Redirect } from 'expo-router';
+
+export default function NativeAppEntry() {
+  return <Redirect href="/app" />;
+}

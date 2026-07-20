@@ -1,34 +1,30 @@
-import { ThemeProvider } from '@react-navigation/native';
-import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { usePathname } from 'expo-router';
+import '@/global.css';
+
+import { Slot, usePathname } from 'expo-router';
 import Head from 'expo-router/head';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import React from 'react';
 
-import AppTabs from '@/components/app-tabs';
-import { Colors, createNavigationTheme } from '@/constants/theme';
-import OnboardingScreen from '@/features/home-basket/presentation/screens/onboarding-screen';
-import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import PrivacyScreen from '@/features/site/presentation/screens/privacy-screen';
-import TermsScreen from '@/features/site/presentation/screens/terms-screen';
-import AndroidDownloadScreen from '@/features/site/presentation/screens/android-download-screen';
-import IosDownloadScreen from '@/features/site/presentation/screens/ios-download-screen';
-import SupportScreen from '@/features/site/presentation/screens/support-screen';
-import DeleteAccountScreen from '@/features/site/presentation/screens/delete-account-screen';
-import AboutScreen from '@/features/site/presentation/screens/about-screen';
-import { BrandHero, ScreenShell, SectionCard } from '@/shared/ui';
-import { useTheme } from '@/hooks/use-theme';
-import { HOME_BASKET_ROUTES } from '@/shared/config/app-links';
-import { initializeAdsAsync } from '@/shared/ads';
-import { syncPendingItemsBadgeCountAsync } from '@/shared/notifications';
+import {
+  HOME_BASKET_ROUTES,
+  HOME_BASKET_WEBSITE,
+} from '@/shared/config/app-links';
 
-const seoByPath: Record<string, { title: string; description: string }> = {
-  '/': {
-    title: 'Home Basket - Shared shopping list for the whole household',
-    description:
-      'Home Basket is a shared household shopping list with purchases, receipt proof, reminders, and payday-based monthly budgets.',
+type SeoEntry = {
+  title: string;
+  description: string;
+};
+
+const defaultSeo: SeoEntry = {
+  title: 'Home Basket - A shared shopping list for the whole household',
+  description:
+    'Add household shopping items once, tick them off at the shop, and keep everyone in sync with Home Basket on web, Android, and iPhone.',
+};
+
+const seoByPath: Record<string, SeoEntry> = {
+  '/': defaultSeo,
+  [HOME_BASKET_ROUTES.app]: {
+    title: 'Home Basket App - Shared household shopping list',
+    description: 'Open the private Home Basket workspace for your household.',
   },
   [HOME_BASKET_ROUTES.about]: {
     title: 'About Home Basket - Shared household shopping list app',
@@ -63,187 +59,39 @@ const seoByPath: Record<string, { title: string; description: string }> = {
 };
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   const pathname = usePathname();
-  const initialize = useHomeBasketStore((state) => state.initialize);
-  const retryBootstrap = useHomeBasketStore((state) => state.retryBootstrap);
-  const session = useHomeBasketStore((state) => state.session);
-  const snapshot = useHomeBasketStore((state) => state.snapshot);
-  const isReady = useHomeBasketStore((state) => state.isReady);
-  const isBootstrapping = useHomeBasketStore((state) => state.isBootstrapping);
-  const themeMode = colorScheme === 'dark' ? 'dark' : 'light';
-  const pendingItemsCount =
-    session && snapshot ? snapshot.items.filter((item) => item.status === 'pending').length : 0;
-  const isPublicInfoRoute =
-    pathname === HOME_BASKET_ROUTES.about ||
-    pathname === HOME_BASKET_ROUTES.privacy ||
-    pathname === HOME_BASKET_ROUTES.terms ||
-    pathname === HOME_BASKET_ROUTES.support ||
-    pathname === HOME_BASKET_ROUTES.deleteAccount ||
-    pathname === HOME_BASKET_ROUTES.android ||
-    pathname === HOME_BASKET_ROUTES.ios;
-  const seo = seoByPath[pathname] ?? seoByPath['/'];
-  const canonicalUrl = `https://homebasketapp.com${pathname === '/' ? '' : pathname}`;
-
-  useEffect(() => {
-    if (isPublicInfoRoute) {
-      return;
-    }
-
-    void initialize();
-  }, [initialize, isPublicInfoRoute]);
-
-  useEffect(() => {
-    if (isPublicInfoRoute || isReady || !isBootstrapping) {
-      return;
-    }
-
-    const timeout = setTimeout(() => {
-      const latestState = useHomeBasketStore.getState();
-
-      if (!latestState.isReady && latestState.isBootstrapping) {
-        void latestState.retryBootstrap();
-      }
-    }, 12000);
-
-    return () => clearTimeout(timeout);
-  }, [isBootstrapping, isPublicInfoRoute, isReady]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined' || isPublicInfoRoute) {
-      return;
-    }
-
-    const recoverIfBootstrapStalled = () => {
-      const latestState = useHomeBasketStore.getState();
-
-      if (!latestState.isReady && latestState.isBootstrapping) {
-        void latestState.retryBootstrap();
-        return;
-      }
-
-      if (!latestState.isReady) {
-        void latestState.initialize();
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        recoverIfBootstrapStalled();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', recoverIfBootstrapStalled);
-    window.addEventListener('pageshow', recoverIfBootstrapStalled);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', recoverIfBootstrapStalled);
-      window.removeEventListener('pageshow', recoverIfBootstrapStalled);
-    };
-  }, [isPublicInfoRoute, retryBootstrap]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') {
-      return;
-    }
-
-    const palette = Colors[themeMode];
-    document.documentElement.style.backgroundColor = palette.background;
-    document.documentElement.style.colorScheme = themeMode;
-    document.body.style.backgroundColor = palette.background;
-  }, [themeMode]);
-
-  useEffect(() => {
-    if (isPublicInfoRoute) {
-      return;
-    }
-
-    void initializeAdsAsync();
-  }, [isPublicInfoRoute]);
-
-  useEffect(() => {
-    if (isPublicInfoRoute || !isReady || isBootstrapping) {
-      return;
-    }
-
-    void syncPendingItemsBadgeCountAsync(pendingItemsCount);
-  }, [isBootstrapping, isPublicInfoRoute, isReady, pendingItemsCount]);
+  const isAppRoute =
+    pathname === HOME_BASKET_ROUTES.app || pathname.startsWith(`${HOME_BASKET_ROUTES.app}/`);
+  const seo = isAppRoute ? seoByPath[HOME_BASKET_ROUTES.app] : seoByPath[pathname] ?? defaultSeo;
+  const canonicalPath = pathname === '/' ? '' : pathname;
+  const canonicalUrl = `${HOME_BASKET_WEBSITE}${canonicalPath}`;
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={createNavigationTheme(themeMode)}>
-        <Head>
-          <title>{seo.title}</title>
-          <meta name="description" content={seo.description} />
-          <meta property="og:title" content={seo.title} />
-          <meta property="og:description" content={seo.description} />
-          <meta property="og:type" content="website" />
-          <meta property="og:url" content={canonicalUrl} />
-          <meta name="twitter:card" content="summary" />
-          <link rel="canonical" href={canonicalUrl} />
-        </Head>
-        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-        {pathname === HOME_BASKET_ROUTES.about ? (
-          <AboutScreen />
-        ) : pathname === HOME_BASKET_ROUTES.privacy ? (
-          <PrivacyScreen />
-        ) : pathname === HOME_BASKET_ROUTES.terms ? (
-          <TermsScreen />
-        ) : pathname === HOME_BASKET_ROUTES.support ? (
-          <SupportScreen />
-        ) : pathname === HOME_BASKET_ROUTES.deleteAccount ? (
-          <DeleteAccountScreen />
-        ) : pathname === HOME_BASKET_ROUTES.android ? (
-          <AndroidDownloadScreen />
-        ) : pathname === HOME_BASKET_ROUTES.ios ? (
-          <IosDownloadScreen />
-        ) : !isReady || isBootstrapping ? (
-          <BootstrapScreen />
-        ) : session ? (
-          <AppTabs />
-        ) : (
-          <OnboardingScreen />
-        )}
-      </ThemeProvider>
-    </GestureHandlerRootView>
+    <>
+      <Head>
+        <title>{seo.title}</title>
+        <meta name="description" content={seo.description} />
+        <meta name="application-name" content="Home Basket" />
+        <meta name="theme-color" content="#173625" />
+        <meta name="robots" content={isAppRoute ? 'noindex, nofollow' : 'index, follow'} />
+        <meta property="og:title" content={seo.title} />
+        <meta property="og:description" content={seo.description} />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content={canonicalUrl} />
+        <meta
+          property="og:image"
+          content={`${HOME_BASKET_WEBSITE}/home-basket-feature.png`}
+        />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={seo.title} />
+        <meta name="twitter:description" content={seo.description} />
+        <meta
+          name="twitter:image"
+          content={`${HOME_BASKET_WEBSITE}/home-basket-feature.png`}
+        />
+        <link rel="canonical" href={canonicalUrl} />
+      </Head>
+      <Slot />
+    </>
   );
 }
-
-function BootstrapScreen() {
-  const theme = useTheme();
-
-  return (
-    <ScreenShell
-      eyebrow="Home Basket"
-      title="Restoring this device"
-      headerArt={<BrandHero width={180} />}
-      subtitle="Checking the device identity, restoring the linked household session, and reconnecting to the shared basket.">
-      <SectionCard tone="muted">
-        <View style={styles.loadingRow}>
-          <ActivityIndicator
-            accessibilityLabel="Loading Home Basket"
-            color={theme.primary}
-            size="small"
-          />
-          <Text style={[styles.loadingText, { color: theme.textMuted }]}>
-            Preparing the shopping list, purchase history, and household members.
-          </Text>
-        </View>
-      </SectionCard>
-    </ScreenShell>
-  );
-}
-
-const styles = StyleSheet.create({
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-});

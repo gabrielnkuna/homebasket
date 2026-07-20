@@ -17,7 +17,7 @@ export default function PrivacyScreen() {
       headerArt={<BrandHero width={180} />}
       subtitle="How Home Basket handles household data, accounts, receipts, shared shopping records, and limited sponsored messages on mobile.">
       <PublicPageNav active="privacy" />
-      <SectionCard title="Effective date" description="April 5, 2026">
+      <SectionCard title="Effective date" description="July 20, 2026">
         <Text style={[styles.body, { color: theme.textMuted }]}>
           Home Basket is published by Transcripe.
         </Text>
@@ -29,7 +29,8 @@ export default function PrivacyScreen() {
           household names, member names, invite codes, shopping items, reminders, purchase totals,
           notes, purchase history, receipt images, related receipt metadata, and if mobile ads are
           enabled, advertising consent signals, approximate region for consent handling, and basic
-          ad interaction diagnostics.
+          ad interaction diagnostics. On web, Google Analytics may also collect page views,
+          browser and device details, approximate region, and basic interaction events.
         </Text>
       </SectionCard>
 
@@ -37,18 +38,19 @@ export default function PrivacyScreen() {
         <Text style={[styles.body, { color: theme.textMuted }]}>
           This information is used to run the service, sync household data across devices,
           restore linked sessions, store purchases and receipts, support reminders and budgeting,
-          maintain security, and respond to support or deletion requests.
+          maintain security, understand which web pages and app areas are useful, improve the
+          service, and respond to support or deletion requests.
         </Text>
       </SectionCard>
 
       <SectionCard title="Infrastructure and sharing">
         <Text style={[styles.body, { color: theme.textMuted }]}>
           Home Basket uses Firebase services, including Firebase Authentication, Cloud Firestore,
-          and Cloud Storage. If mobile ads are enabled, Home Basket also uses Google AdMob and
-          Google User Messaging Platform tooling to request consent and serve sponsored messages.
-          Data may be processed by Google and its service providers. Household data is also shared
-          with other members of the same household because that is part of the shared-list
-          experience.
+          Cloud Storage, and Google Analytics for web measurement. If mobile ads are enabled, Home
+          Basket also uses Google AdMob and Google User Messaging Platform tooling to request
+          consent and serve sponsored messages. Data may be processed by Google and its service
+          providers. Household data is also shared with other members of the same household because
+          that is part of the shared-list experience.
         </Text>
       </SectionCard>
 

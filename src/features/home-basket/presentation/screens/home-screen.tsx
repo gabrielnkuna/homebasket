@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 import {
@@ -12,12 +13,17 @@ import {
 } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
+import {
+  mergeShoppingQuantities,
+  normalizeShoppingItemName,
+} from '@/features/home-basket/application/merge-shopping-quantity';
 import { resolveShoppingCategory } from '@/features/home-basket/application/resolve-shopping-category';
 import {
   ShoppingCategory,
   shoppingFilters,
 } from '@/features/home-basket/domain/models';
 import { buildHomeScreenModel } from '@/features/home-basket/presentation/selectors';
+import { HouseholdInviteAction } from '@/features/home-basket/presentation/components/household-invite-action';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency } from '@/shared/format/currency';
@@ -81,6 +87,7 @@ export default function HomeScreen() {
   const isSaving = useHomeBasketStore((state) => state.isSaving);
   const error = useHomeBasketStore((state) => state.error);
   const notice = useHomeBasketStore((state) => state.notice);
+  const invite = useHomeBasketStore((state) => state.invite);
   const filter = useHomeBasketStore((state) => state.filter);
   const selectedMemberId = useHomeBasketStore((state) => state.selectedMemberId);
   const editingItemId = useHomeBasketStore((state) => state.editingItemId);
@@ -94,6 +101,10 @@ export default function HomeScreen() {
   const updateItemEditDraft = useHomeBasketStore((state) => state.updateItemEditDraft);
   const addSuggestedItem = useHomeBasketStore((state) => state.addSuggestedItem);
   const addItem = useHomeBasketStore((state) => state.addItem);
+  const mergeAddItemIntoExisting = useHomeBasketStore(
+    (state) => state.mergeAddItemIntoExisting
+  );
+  const createInvite = useHomeBasketStore((state) => state.createInvite);
   const saveItemEdits = useHomeBasketStore((state) => state.saveItemEdits);
   const deleteItem = useHomeBasketStore((state) => state.deleteItem);
   const toggleItemStatus = useHomeBasketStore((state) => state.toggleItemStatus);
@@ -107,6 +118,7 @@ export default function HomeScreen() {
   const lastScrolledJustAddedItemIdRef = React.useRef<string | null>(null);
   const scheduledAddItemFocusCleanupRef = React.useRef<(() => void) | null>(null);
   const [areRecurringStaplesExpanded, setAreRecurringStaplesExpanded] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState('');
   const [lastAddedItemConfirmation, setLastAddedItemConfirmation] =
     React.useState<LastAddedItemConfirmation | null>(null);
   const [scrollTarget, setScrollTarget] = React.useState<{
@@ -132,6 +144,21 @@ export default function HomeScreen() {
           item.category === lastAddedItemConfirmation.category
       ) ?? null;
   }, [lastAddedItemConfirmation, snapshot]);
+  const duplicatePendingItem = React.useMemo(() => {
+    const normalizedDraftName = normalizeShoppingItemName(addItemDraft.name);
+
+    if (!snapshot || !normalizedDraftName) {
+      return null;
+    }
+
+    return (
+      snapshot.items.find(
+        (item) =>
+          item.status === 'pending' &&
+          normalizeShoppingItemName(item.name) === normalizedDraftName
+      ) ?? null
+    );
+  }, [addItemDraft.name, snapshot]);
 
   const dismissAddItemFocus = React.useCallback(() => {
     addItemNameInputRef.current?.blur();
@@ -294,6 +321,7 @@ export default function HomeScreen() {
     };
 
     dismissAddItemFocus();
+    setSearchQuery('');
     setFilter('all');
     await addItem();
 
@@ -313,14 +341,53 @@ export default function HomeScreen() {
     setFilter,
   ]);
 
+  const handleMergeDuplicateItem = React.useCallback(async () => {
+    if (!duplicatePendingItem) {
+      return;
+    }
+
+    const category = duplicatePendingItem.category;
+    dismissAddItemFocus();
+    setSearchQuery('');
+    setFilter('all');
+    const mergedQuantity = await mergeAddItemIntoExisting(duplicatePendingItem.id);
+
+    if (mergedQuantity) {
+      lastScrolledJustAddedItemIdRef.current = null;
+      setLastAddedItemConfirmation({
+        name: duplicatePendingItem.name,
+        quantity: mergedQuantity,
+        category,
+      });
+    }
+  }, [
+    dismissAddItemFocus,
+    duplicatePendingItem,
+    mergeAddItemIntoExisting,
+    setFilter,
+  ]);
+
+  const handleEditDuplicateItem = React.useCallback(() => {
+    if (!duplicatePendingItem) {
+      return;
+    }
+
+    handleStartEditingItem(duplicatePendingItem.id);
+    setSearchQuery('');
+    setFilter('all');
+    requestScrollToActiveBasket();
+  }, [duplicatePendingItem, handleStartEditingItem, requestScrollToActiveBasket, setFilter]);
+
   const handleOpenPendingItems = React.useCallback(() => {
     dismissAddItemFocus();
+    setSearchQuery('');
     setFilter('pending');
     requestScrollToActiveBasket();
   }, [dismissAddItemFocus, requestScrollToActiveBasket, setFilter]);
 
   const handleOpenReadyItems = React.useCallback(() => {
     dismissAddItemFocus();
+    setSearchQuery('');
 
     if (lastAddedItemConfirmation) {
       setLastAddedItemConfirmation(null);
@@ -333,7 +400,7 @@ export default function HomeScreen() {
       return;
     }
 
-    router.navigate('/purchases');
+    router.navigate('/app/purchases');
   }, [
     dismissAddItemFocus,
     lastAddedItemConfirmation,
@@ -345,7 +412,7 @@ export default function HomeScreen() {
 
   const handleOpenBudgetSettings = React.useCallback(() => {
     dismissAddItemFocus();
-    router.navigate('/household');
+    router.navigate('/app/household');
   }, [dismissAddItemFocus, router]);
 
   const handleOpenAddItemComposer = React.useCallback(() => {
@@ -412,29 +479,38 @@ export default function HomeScreen() {
   const selectedMember = model.selectedMember;
   const hasBudget = snapshot.household.monthlyBudgetCents > 0;
   const hasBasketItems = snapshot.items.length > 0;
-  const recurringStaplePreviewLimit = 2;
-  const shouldPreviewRecurringStaples = !hasBasketItems || areRecurringStaplesExpanded;
-  const visibleRecurringStaples = shouldPreviewRecurringStaples
-    ? model.suggestions.slice(
-        0,
-        areRecurringStaplesExpanded ? model.suggestions.length : recurringStaplePreviewLimit
+  const visibleRecurringStaples = areRecurringStaplesExpanded ? model.suggestions : [];
+  const recurringStaplesToggleLabel = areRecurringStaplesExpanded
+    ? 'Show less'
+    : `Show buy-again ideas (${model.suggestions.length})`;
+  const recurringStaplesDescription = areRecurringStaplesExpanded
+    ? 'Frequently purchased items can be returned to the active basket in one tap.'
+    : 'Past purchases are tucked away so the current list stays quick to scan.';
+  const normalizedSearchQuery = normalizeShoppingItemName(searchQuery);
+  const visibleGroupedItems = model.groupedItems
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (!normalizedSearchQuery) {
+          return true;
+        }
+
+        const addedBy = snapshot.members.find((member) => member.id === item.addedByMemberId);
+        return [item.name, item.category, addedBy?.name ?? ''].some((value) =>
+          normalizeShoppingItemName(value).includes(normalizedSearchQuery)
+        );
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+  const duplicateAddedBy = duplicatePendingItem
+    ? snapshot.members.find((member) => member.id === duplicatePendingItem.addedByMemberId)
+    : null;
+  const mergedDuplicateQuantity = duplicatePendingItem
+    ? mergeShoppingQuantities(
+        duplicatePendingItem.quantity,
+        addItemDraft.quantity.trim() || '1'
       )
-    : [];
-  const hasHiddenRecurringStaples = model.suggestions.length > visibleRecurringStaples.length;
-  const canToggleRecurringStaples =
-    hasBasketItems ||
-    areRecurringStaplesExpanded ||
-    model.suggestions.length > recurringStaplePreviewLimit;
-  const recurringStaplesToggleLabel = !shouldPreviewRecurringStaples
-    ? `Show staples (${model.suggestions.length})`
-    : areRecurringStaplesExpanded
-      ? 'Show less'
-      : hasHiddenRecurringStaples
-        ? `Show all ${model.suggestions.length}`
-        : 'Hide staples';
-  const recurringStaplesDescription = shouldPreviewRecurringStaples
-    ? 'Home Basket is learning the things this household buys often, so you can re-add them in one tap.'
-    : 'Collapsed so the active basket stays easy to reach. Open it when you want quick re-add ideas.';
+    : null;
   const shouldFocusNotice =
     notice?.includes('added back to the basket') ||
     notice?.includes('already reflected on the active basket');
@@ -445,7 +521,38 @@ export default function HomeScreen() {
     <View ref={activeBasketSectionRef} collapsable={false}>
       <SectionCard
         title="Active basket"
-        description="Use the filters to focus on pending or already-bought items.">
+        description="Search the household list or focus on pending and bought items."
+        icon={<Ionicons name="list-outline" size={20} color={theme.primaryStrong} />}>
+        <View
+          style={[
+            styles.searchField,
+            {
+              backgroundColor: theme.surfaceMuted,
+              borderColor: theme.border,
+            },
+          ]}>
+          <Ionicons name="search-outline" size={20} color={theme.textMuted} />
+          <TextInput
+            accessibilityLabel="Search active basket"
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search items, categories, or members..."
+            placeholderTextColor={theme.textMuted}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: theme.text }]}
+          />
+          {searchQuery ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear basket search"
+              onPress={() => setSearchQuery('')}
+              hitSlop={10}>
+              <Ionicons name="close-circle" size={22} color={theme.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
         <View style={styles.rowWrap}>
           {shoppingFilters.map((itemFilter) => (
             <PillButton
@@ -457,12 +564,14 @@ export default function HomeScreen() {
           ))}
         </View>
 
-        {model.groupedItems.length === 0 ? (
+        {visibleGroupedItems.length === 0 ? (
           <Text style={[styles.emptyMessage, { color: theme.textMuted }]}>
-            No items match this filter yet.
+            {searchQuery.trim()
+              ? `No active items match "${searchQuery.trim()}".`
+              : 'No items match this filter yet.'}
           </Text>
         ) : (
-          model.groupedItems.map((group) => (
+          visibleGroupedItems.map((group) => (
             <View key={group.category} style={styles.groupBlock}>
               <Text style={[styles.groupTitle, { color: theme.primaryStrong }]}>
                 {group.category}
@@ -640,7 +749,7 @@ export default function HomeScreen() {
                     ) : (
                       <>
                         <ActionButton
-                          label={isBought ? 'Undo' : 'Mark bought'}
+                          label={isBought ? 'Move back to active' : 'Mark bought'}
                           tone={isBought ? 'secondary' : 'primary'}
                           onPress={() => handleToggleItemStatus(item.id)}
                           disabled={isSaving}
@@ -668,7 +777,8 @@ export default function HomeScreen() {
     <View ref={addItemSectionRef} collapsable={false}>
       <SectionCard
         title="Add something fast"
-        description="The acting member is who the app credits for new shopping items.">
+        description="Add the next thing the household needs."
+        icon={<Ionicons name="add-circle-outline" size={21} color={theme.primaryStrong} />}>
         <View style={styles.rowWrap}>
           {snapshot.members.map((member) => (
             <PillButton
@@ -759,11 +869,57 @@ export default function HomeScreen() {
           </Text>
         </View>
 
-        <ActionButton
-          label={`Add as ${selectedMember.name}`}
-          onPress={handleAddItem}
-          disabled={isSaving || !addItemDraft.name.trim()}
-        />
+        {duplicatePendingItem ? (
+          <View
+            style={[
+              styles.duplicateCard,
+              {
+                backgroundColor: theme.accentSoft,
+                borderColor: theme.accent,
+              },
+            ]}>
+            <View style={styles.suggestionCopy}>
+              <Text style={[styles.duplicateTitle, { color: theme.text }]}>Already on the list</Text>
+              <Text style={[styles.emptyMessage, { color: theme.textMuted }]}>
+                {duplicatePendingItem.name} is already active with quantity {duplicatePendingItem.quantity}
+                {duplicateAddedBy ? `, added by ${duplicateAddedBy.name}` : ''}.
+              </Text>
+              <Text style={[styles.emptyMessage, { color: theme.textMuted }]}>
+                {mergedDuplicateQuantity
+                  ? `Increase it to ${mergedDuplicateQuantity}, or keep this as a separate line?`
+                  : 'The quantity units differ. Edit the existing quantity, or keep this as a separate line.'}
+              </Text>
+            </View>
+            <View style={styles.rowWrap}>
+              {mergedDuplicateQuantity ? (
+                <ActionButton
+                  label={`Increase to ${mergedDuplicateQuantity}`}
+                  onPress={() => void handleMergeDuplicateItem()}
+                  disabled={isSaving}
+                />
+              ) : (
+                <ActionButton
+                  label="Edit existing quantity"
+                  tone="secondary"
+                  onPress={handleEditDuplicateItem}
+                  disabled={isSaving}
+                />
+              )}
+              <ActionButton
+                label="Add separate item"
+                tone="secondary"
+                onPress={handleAddItem}
+                disabled={isSaving}
+              />
+            </View>
+          </View>
+        ) : (
+          <ActionButton
+            label={`Add as ${selectedMember.name}`}
+            onPress={handleAddItem}
+            disabled={isSaving || !addItemDraft.name.trim()}
+          />
+        )}
       </SectionCard>
     </View>
   );
@@ -771,7 +927,8 @@ export default function HomeScreen() {
   const dueRemindersSection = model.dueReminders.length > 0 ? (
     <SectionCard
       title="Upcoming reminders"
-      description="Shared nudges for the staples this household buys on a rhythm. Add them back to the basket when the time comes.">
+      description="Shared nudges for regularly needed items."
+      icon={<Ionicons name="notifications-outline" size={20} color={theme.primaryStrong} />}>
       <View style={styles.suggestionGrid}>
         {model.dueReminders.map((reminder) => (
           <View
@@ -808,7 +965,10 @@ export default function HomeScreen() {
   ) : null;
 
   const recurringStaplesSection = model.suggestions.length > 0 ? (
-    <SectionCard title="Recurring staples" description={recurringStaplesDescription}>
+    <SectionCard
+      title="Buy again"
+      description={recurringStaplesDescription}
+      icon={<Ionicons name="repeat-outline" size={20} color={theme.primaryStrong} />}>
       {visibleRecurringStaples.length > 0 ? (
         <View style={styles.suggestionGrid}>
           {visibleRecurringStaples.map((suggestion) => (
@@ -852,15 +1012,13 @@ export default function HomeScreen() {
         </Text>
       )}
 
-      {canToggleRecurringStaples ? (
-        <View style={styles.compactAction}>
-          <ActionButton
-            label={recurringStaplesToggleLabel}
-            tone="secondary"
-            onPress={() => setAreRecurringStaplesExpanded((expanded) => !expanded)}
-          />
-        </View>
-      ) : null}
+      <View style={styles.compactAction}>
+        <ActionButton
+          label={recurringStaplesToggleLabel}
+          tone="secondary"
+          onPress={() => setAreRecurringStaplesExpanded((expanded) => !expanded)}
+        />
+      </View>
     </SectionCard>
   ) : null;
 
@@ -868,6 +1026,14 @@ export default function HomeScreen() {
     <ScreenShell
       eyebrow="Shared household list"
       title={snapshot.household.name}
+      headerAccessory={
+        <HouseholdInviteAction
+          householdName={snapshot.household.name}
+          inviteCode={invite?.code}
+          disabled={isSaving}
+          onCreateInvite={createInvite}
+        />
+      }
       swipeNavigationEnabled
       scrollToTopSignal={shouldFocusNotice ? notice : null}
       scrollTargetOffset={Platform.OS === 'web' ? Spacing.four : 96}
@@ -881,9 +1047,11 @@ export default function HomeScreen() {
         onPress: handleOpenAddItemComposer,
         scrollTargetOffset: Platform.OS === 'web' ? Spacing.four : 92,
         scrollTargetRef: addItemSectionRef,
-        scrollTo: hasBasketItems ? 'bottom' : undefined,
       }}
       subtitle="Add items, mark them bought, and close them into purchase history when ready.">
+      {error ? <MessageBanner message={error} tone="error" /> : null}
+      {!error && notice ? <MessageBanner message={notice} /> : null}
+
       <View style={styles.metricGrid}>
         <MetricCard
           label="Still to buy"
@@ -895,7 +1063,7 @@ export default function HomeScreen() {
               : undefined
           }
           onPress={model.dashboard.pendingItemsCount > 0 ? handleOpenPendingItems : undefined}
-          tone="primary"
+          tone="accent"
         />
         <MetricCard
           label="Ready to close"
@@ -907,6 +1075,7 @@ export default function HomeScreen() {
               : undefined
           }
           onPress={model.dashboard.boughtItemsCount > 0 ? handleOpenReadyItems : undefined}
+          tone="primary"
         />
         <MetricCard
           label={hasBudget ? 'Budget left' : 'Monthly budget'}
@@ -925,14 +1094,12 @@ export default function HomeScreen() {
         />
       </View>
 
-      {error ? <MessageBanner message={error} tone="error" /> : null}
-      {!error && notice ? <MessageBanner message={notice} /> : null}
-
       {lastAddedActiveItem ? (
         <SectionCard
           title="Added to active basket"
           description="The item is saved and highlighted below in the active basket."
-          tone="accent">
+          tone="accent"
+          icon={<Ionicons name="checkmark-circle-outline" size={20} color={theme.primaryStrong} />}>
           <View
             style={[
               styles.justAddedCard,
@@ -962,9 +1129,10 @@ export default function HomeScreen() {
       {model.dashboard.boughtItemsCount > 0 ? (
         <SectionCard
           title={`${model.dashboard.boughtItemsCount} items are ready for checkout`}
-          description="Bought items clear from the shared list only after you record the purchase total."
-          tone="accent">
-          <Link href="/purchases" asChild>
+          description="Bought items clear from the shared list after you record the purchase."
+          tone="emphasis"
+          icon={<Ionicons name="bag-check-outline" size={20} color={theme.primaryStrong} />}>
+          <Link href="/app/purchases" asChild>
             <Pressable
               style={({ pressed }) => [
                 styles.tripLink,
@@ -984,15 +1152,15 @@ export default function HomeScreen() {
           {activeBasketSection}
           {dueRemindersSection}
           {recurringStaplesSection}
-          {addItemSection}
         </>
       ) : (
         <>
-          {addItemSection}
           {dueRemindersSection}
           {recurringStaplesSection}
         </>
       )}
+
+      {addItemSection}
     </ScreenShell>
   );
 }
@@ -1072,6 +1240,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     fontFamily: Fonts.sans,
     fontSize: 16,
+  },
+  searchField: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderRadius: Radii.medium,
+    paddingHorizontal: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: Spacing.two,
+    fontFamily: Fonts.sans,
+    fontSize: 16,
+  },
+  duplicateCard: {
+    borderWidth: 1,
+    borderRadius: Radii.medium,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  duplicateTitle: {
+    fontFamily: Fonts.rounded,
+    fontSize: 18,
+    fontWeight: '800',
   },
   emptyMessage: {
     fontFamily: Fonts.sans,

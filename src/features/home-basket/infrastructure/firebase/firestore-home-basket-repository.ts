@@ -8,6 +8,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   writeBatch,
@@ -23,6 +24,7 @@ import {
 } from 'firebase/storage';
 
 import { normalizeBudgetCycleAnchorDay } from '@/features/home-basket/application/budget-cycle';
+import { mergeShoppingQuantities } from '@/features/home-basket/application/merge-shopping-quantity';
 import { buildTripPurchasedItems } from '@/features/home-basket/application/trip-purchased-items';
 import {
   HomeBasketSnapshot,
@@ -232,8 +234,9 @@ export function createFirestoreHomeBasketRepository(
   storage: FirebaseStorage | null
 ): HomeBasketRepository {
   return {
-    subscribe(householdId, listener) {
+    subscribe(householdId, listener, onError) {
       const latest: Partial<HomeBasketSnapshot> = {};
+      let hasFailed = false;
       const hasLoaded = {
         household: false,
         members: false,
@@ -267,15 +270,32 @@ export function createFirestoreHomeBasketRepository(
         });
       };
 
-      const householdUnsubscribe = onSnapshot(doc(db, 'households', householdId), (snapshot) => {
-        if (!snapshot.exists()) {
+      const handleSnapshotError = (error: unknown) => {
+        if (hasFailed) {
           return;
         }
 
-        hasLoaded.household = true;
-        latest.household = mapHousehold(snapshot as QueryDocumentSnapshot<DocumentData>);
-        emit();
-      });
+        hasFailed = true;
+        onError?.(
+          error instanceof Error
+            ? error
+            : new Error('The household live connection is no longer available.')
+        );
+      };
+
+      const householdUnsubscribe = onSnapshot(
+        doc(db, 'households', householdId),
+        (snapshot) => {
+          if (!snapshot.exists()) {
+            return;
+          }
+
+          hasLoaded.household = true;
+          latest.household = mapHousehold(snapshot as QueryDocumentSnapshot<DocumentData>);
+          emit();
+        },
+        handleSnapshotError
+      );
 
       const membersUnsubscribe = onSnapshot(
         query(collection(db, 'households', householdId, 'members'), orderBy('name', 'asc')),
@@ -283,7 +303,8 @@ export function createFirestoreHomeBasketRepository(
           hasLoaded.members = true;
           latest.members = snapshot.docs.map(mapMember);
           emit();
-        }
+        },
+        handleSnapshotError
       );
 
       const itemsUnsubscribe = onSnapshot(
@@ -292,7 +313,8 @@ export function createFirestoreHomeBasketRepository(
           hasLoaded.items = true;
           latest.items = snapshot.docs.map(mapItem);
           emit();
-        }
+        },
+        handleSnapshotError
       );
 
       const tripsUnsubscribe = onSnapshot(
@@ -301,7 +323,8 @@ export function createFirestoreHomeBasketRepository(
           hasLoaded.trips = true;
           latest.trips = snapshot.docs.map(mapTrip);
           emit();
-        }
+        },
+        handleSnapshotError
       );
 
       const remindersUnsubscribe = onSnapshot(
@@ -310,7 +333,8 @@ export function createFirestoreHomeBasketRepository(
           hasLoaded.reminders = true;
           latest.reminders = snapshot.docs.map(mapReminder);
           emit();
-        }
+        },
+        handleSnapshotError
       );
 
       return () => {
@@ -361,6 +385,69 @@ export function createFirestoreHomeBasketRepository(
       batch.update(nextOwnerRef, { role: 'Owner' });
       await batch.commit();
     },
+    async removeMember(householdId, currentOwnerMemberId, memberId) {
+      if (currentOwnerMemberId === memberId) {
+        throw new Error('Transfer ownership before removing the current owner.');
+      }
+
+      const householdRef = doc(db, 'households', householdId);
+      const currentOwnerRef = doc(
+        db,
+        'households',
+        householdId,
+        'members',
+        currentOwnerMemberId
+      );
+      const memberRef = doc(db, 'households', householdId, 'members', memberId);
+
+      await runTransaction(db, async (transaction) => {
+        const [householdSnapshot, currentOwnerSnapshot, memberSnapshot] = await Promise.all([
+          transaction.get(householdRef),
+          transaction.get(currentOwnerRef),
+          transaction.get(memberRef),
+        ]);
+
+        if (!currentOwnerSnapshot.exists() || currentOwnerSnapshot.data().role !== 'Owner') {
+          throw new Error('Only the household owner can remove a member.');
+        }
+
+        if (!memberSnapshot.exists()) {
+          throw new Error('That household member no longer exists.');
+        }
+
+        if (memberSnapshot.data().role === 'Owner') {
+          throw new Error('Transfer ownership before removing the current owner.');
+        }
+
+        const memberAuthUserId = memberSnapshot.data().authUserId;
+        const membershipRef =
+          typeof memberAuthUserId === 'string' && memberAuthUserId
+            ? doc(db, 'userMemberships', memberAuthUserId)
+            : null;
+        const membershipSnapshot = membershipRef
+          ? await transaction.get(membershipRef)
+          : null;
+
+        transaction.delete(memberRef);
+
+        if (
+          membershipRef &&
+          membershipSnapshot?.exists() &&
+          membershipSnapshot.data().householdId === householdId
+        ) {
+          transaction.delete(membershipRef);
+        }
+
+        if (
+          householdSnapshot.exists() &&
+          householdSnapshot.data().shopperOfWeekMemberId === memberId
+        ) {
+          transaction.update(householdRef, {
+            shopperOfWeekMemberId: currentOwnerMemberId,
+          });
+        }
+      });
+    },
     async addItem(householdId, input: AddItemInput) {
       const itemRef = doc(collection(db, 'households', householdId, 'items'));
       await setDoc(itemRef, buildItemDocument(input));
@@ -391,6 +478,29 @@ export function createFirestoreHomeBasketRepository(
         name: input.name.trim(),
         quantity: input.quantity.trim() || '1',
         category: input.category,
+      });
+    },
+    async increaseItemQuantity(householdId, itemId, addedQuantity) {
+      const itemRef = doc(db, 'households', householdId, 'items', itemId);
+
+      return runTransaction(db, async (transaction) => {
+        const itemSnapshot = await transaction.get(itemRef);
+
+        if (!itemSnapshot.exists()) {
+          throw new Error('That shopping item no longer exists.');
+        }
+
+        const mergedQuantity = mergeShoppingQuantities(
+          String(itemSnapshot.data().quantity ?? '1'),
+          addedQuantity
+        );
+
+        if (!mergedQuantity) {
+          throw new Error('Open the existing item and edit its quantity because the units differ.');
+        }
+
+        transaction.update(itemRef, { quantity: mergedQuantity });
+        return mergedQuantity;
       });
     },
     async deleteItem(householdId, itemId: string) {

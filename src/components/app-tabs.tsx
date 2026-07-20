@@ -13,9 +13,15 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { Colors, Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
+import { HOME_BASKET_ROUTES } from '@/shared/config/app-links';
+import { trackPageView } from '@/shared/analytics/analytics-service';
 import { BrandBadge } from '@/shared/ui';
 
-const swipeRoutes = ['/', '/purchases', '/household'] as const;
+const swipeRoutes = [
+  HOME_BASKET_ROUTES.app,
+  HOME_BASKET_ROUTES.purchases,
+  HOME_BASKET_ROUTES.household,
+] as const;
 
 export default function AppTabs() {
   const pathname = usePathname();
@@ -60,6 +66,10 @@ export default function AppTabs() {
     }
   }, [clearError, pathname]);
 
+  React.useEffect(() => {
+    trackPageView(pathname);
+  }, [pathname]);
+
   return (
     <Tabs>
       <GestureDetector gesture={Gesture.Simultaneous(nativeGesture, swipeGesture)}>
@@ -70,13 +80,13 @@ export default function AppTabs() {
           <View style={styles.brandBlock}>
             <BrandBadge size={42} />
           </View>
-          <TabTrigger name="list" href="/" asChild>
+          <TabTrigger name="list" href={HOME_BASKET_ROUTES.app} asChild>
             <TabButton>List</TabButton>
           </TabTrigger>
-          <TabTrigger name="purchases" href="/purchases" asChild>
+          <TabTrigger name="purchases" href={HOME_BASKET_ROUTES.purchases} asChild>
             <TabButton>Purchases</TabButton>
           </TabTrigger>
-          <TabTrigger name="household" href="/household" asChild>
+          <TabTrigger name="household" href={HOME_BASKET_ROUTES.household} asChild>
             <TabButton>Household</TabButton>
           </TabTrigger>
         </CustomTabList>

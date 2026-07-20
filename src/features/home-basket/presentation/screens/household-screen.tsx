@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Linking, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
@@ -7,6 +8,7 @@ import {
   reminderCadences,
 } from '@/features/home-basket/domain/models';
 import { buildHouseholdScreenModel } from '@/features/home-basket/presentation/selectors';
+import { HouseholdInviteAction } from '@/features/home-basket/presentation/components/household-invite-action';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency, formatCurrencyInputValue } from '@/shared/format/currency';
@@ -17,7 +19,6 @@ import {
 } from '@/shared/locale/currency-preferences';
 import {
   getHomeBasketAbsoluteUrl,
-  HOME_BASKET_WEBSITE,
   HOME_BASKET_ROUTES,
 } from '@/shared/config/app-links';
 import {
@@ -55,6 +56,7 @@ export default function HouseholdScreen() {
   const saveBudgetCycleAnchorDay = useHomeBasketStore((state) => state.saveBudgetCycleAnchorDay);
   const saveMonthlyBudget = useHomeBasketStore((state) => state.saveMonthlyBudget);
   const transferOwnership = useHomeBasketStore((state) => state.transferOwnership);
+  const removeMember = useHomeBasketStore((state) => state.removeMember);
   const sendPasswordReset = useHomeBasketStore((state) => state.sendPasswordReset);
   const sendVerificationEmail = useHomeBasketStore((state) => state.sendVerificationEmail);
   const refreshAccountStatus = useHomeBasketStore((state) => state.refreshAccountStatus);
@@ -78,6 +80,7 @@ export default function HouseholdScreen() {
   const [isOpeningAdChoices, setIsOpeningAdChoices] = React.useState(false);
   const [badgeDebugInfo, setBadgeDebugInfo] = React.useState<string | null>(null);
   const [isCheckingBadge, setIsCheckingBadge] = React.useState(false);
+  const [memberBeingRemovedId, setMemberBeingRemovedId] = React.useState<string | null>(null);
   const handleOpenAdChoices = React.useCallback(async () => {
     setIsOpeningAdChoices(true);
 
@@ -102,7 +105,9 @@ export default function HouseholdScreen() {
           `Pending items: ${info.badgeCount}`,
           `Permission: ${info.permissionStatus}`,
           `API result: ${info.result ? 'accepted' : 'not accepted'}`,
+          `Native API count: ${info.reportedBadgeCount}`,
           `Direct badge: ${info.directBadgeSet ? 'yes' : 'no'}`,
+          `Android status notification: ${info.statusNotificationActive ? 'active' : 'not active'}`,
           `Android channel badge: ${info.androidShowBadge === null ? 'n/a' : info.androidShowBadge ? 'yes' : 'no'}`,
           `Updated: ${info.updatedAt || 'n/a'}`,
         ].join('\n')
@@ -117,9 +122,36 @@ export default function HouseholdScreen() {
     },
     [transferOwnership]
   );
+  const handleRemoveMember = React.useCallback(
+    (memberId: string, memberName: string) => {
+      const remove = async () => {
+        setMemberBeingRemovedId(memberId);
+
+        try {
+          await removeMember(memberId);
+        } finally {
+          setMemberBeingRemovedId(null);
+        }
+      };
+      const message = `${memberName} will lose access to this household and its shared basket.`;
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        if (window.confirm(`Remove ${memberName}?\n\n${message}`)) {
+          void remove();
+        }
+        return;
+      }
+
+      Alert.alert(`Remove ${memberName}?`, message, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove member', style: 'destructive', onPress: () => void remove() },
+      ]);
+    },
+    [removeMember]
+  );
   const handleAddShoppingItemFromHousehold = React.useCallback(() => {
     router.navigate({
-      pathname: '/',
+      pathname: '/app',
       params: { addItem: String(Date.now()) },
     });
   }, [router]);
@@ -182,9 +214,6 @@ export default function HouseholdScreen() {
   const suggestedCurrencyCodes = getSuggestedCurrencyCodes(
     currencyCodeInput || snapshot.household.currencyCode
   );
-  const inviteShareMessage = invite
-    ? `Join my Home Basket household "${snapshot.household.name}" with invite code ${invite.code}. Open Home Basket, choose Join household, and enter that code. ${HOME_BASKET_WEBSITE}`
-    : null;
   const currencyHelperText =
     session?.memberRole === 'Owner'
       ? detectedCurrencyCode
@@ -196,6 +225,14 @@ export default function HouseholdScreen() {
     <ScreenShell
       eyebrow="Household"
       title="Household management"
+      headerAccessory={
+        <HouseholdInviteAction
+          householdName={snapshot.household.name}
+          inviteCode={invite?.code}
+          disabled={isSaving}
+          onCreateInvite={createInvite}
+        />
+      }
       swipeNavigationEnabled
       floatingAction={{
         accessibilityLabel: 'Add shopping item',
@@ -209,7 +246,8 @@ export default function HouseholdScreen() {
 
       <SectionCard
         title="Household invite"
-        description="Share this code with another family member or domestic worker so they can join the same basket on their own device. Each device keeps its own linked member profile in live sync mode.">
+        description="Invite another person to this shared basket."
+        icon={<Ionicons name="person-add-outline" size={20} color={theme.primaryStrong} />}>
         <View
           style={[
             styles.inviteBox,
@@ -229,20 +267,12 @@ export default function HouseholdScreen() {
         </View>
 
         <View style={styles.actionRow}>
-          {inviteShareMessage ? (
-            <ActionButton
-              label="Share invite"
-              tone="secondary"
-              onPress={() =>
-                void Share.share({
-                  message: inviteShareMessage,
-                  url: HOME_BASKET_WEBSITE,
-                  title: `Join ${snapshot.household.name}`,
-                })
-              }
-              disabled={isSaving}
-            />
-          ) : null}
+          <HouseholdInviteAction
+            householdName={snapshot.household.name}
+            inviteCode={invite?.code}
+            disabled={isSaving}
+            onCreateInvite={createInvite}
+          />
           <ActionButton
             label={invite ? 'Change invite code' : 'Generate invite'}
             onPress={() => void createInvite()}
@@ -284,7 +314,8 @@ export default function HouseholdScreen() {
       <SectionCard
         title="Budget cycle"
         description="The household month follows payday instead of the calendar month, so spend and discipline can line up with the real budget window."
-        tone="emphasis">
+        tone="emphasis"
+        icon={<Ionicons name="wallet-outline" size={20} color={theme.primaryStrong} />}>
         <View style={styles.summaryGrid}>
           <View style={styles.summaryBlock}>
             <Text style={[styles.summaryLabel, { color: theme.textMuted }]}>Shopper of the week</Text>
@@ -436,7 +467,8 @@ export default function HouseholdScreen() {
 
       <SectionCard
         title="Estimated spend mix"
-        description="A lightweight category view of the current budget cycle, estimated from the purchased item mix in each purchase.">
+        description="A lightweight category view of the current budget cycle."
+        icon={<Ionicons name="pie-chart-outline" size={20} color={theme.primaryStrong} />}>
         {model.dashboard.budgetCycleCategorySpend.length === 0 ? (
           <Text style={[styles.emptyMessage, { color: theme.textMuted }]}>
             Record a few purchases first and Home Basket will show which categories are taking the biggest share of this monthly budget.
@@ -499,28 +531,44 @@ export default function HouseholdScreen() {
         </SectionCard>
       ) : null}
 
-      <SectionCard
-        title="App icon badge"
-        description="Check whether this device is accepting the pending-item badge count for the launcher icon. Android badge display can still depend on Samsung launcher settings.">
-        <Text style={[styles.supportText, { color: theme.textMuted }]}>
-          Home Basket tries to show the number of items still to buy on the app icon when the launcher allows it.
-        </Text>
-        <View style={styles.actionRow}>
-          <ActionButton
-            label={isCheckingBadge ? 'Checking badge...' : 'Test badge count'}
-            tone="secondary"
-            onPress={() => void handleCheckBadge()}
-            disabled={isSaving || isCheckingBadge}
-          />
-        </View>
-        {badgeDebugInfo ? (
-          <Text style={[styles.debugText, { color: theme.textMuted }]}>{badgeDebugInfo}</Text>
-        ) : null}
-      </SectionCard>
+      {Platform.OS !== 'web' ? (
+        <SectionCard
+          title="App icon badge"
+          description={
+            Platform.OS === 'android'
+              ? 'Home Basket keeps one quiet shopping-list status notification active so supported launchers can show the number of items still to buy.'
+              : 'Home Basket keeps the launcher icon aligned with the number of items still to buy when this device allows app badges.'
+          }>
+          {Platform.OS === 'android' ? (
+            <Text style={[styles.supportText, { color: theme.textMuted }]}>
+              Samsung users should also choose Show with number under Settings, Notifications,
+              Advanced settings, App icon badges.
+            </Text>
+          ) : null}
+          <View style={styles.actionRow}>
+            <ActionButton
+              label={isCheckingBadge ? 'Checking badge...' : 'Test badge count'}
+              tone="secondary"
+              onPress={() => void handleCheckBadge()}
+              disabled={isSaving || isCheckingBadge}
+            />
+            <ActionButton
+              label="Open device settings"
+              tone="secondary"
+              onPress={() => void Linking.openSettings()}
+              disabled={isSaving || isCheckingBadge}
+            />
+          </View>
+          {badgeDebugInfo ? (
+            <Text style={[styles.debugText, { color: theme.textMuted }]}>{badgeDebugInfo}</Text>
+          ) : null}
+        </SectionCard>
+      ) : null}
 
       <SectionCard
         title="Acting member"
-        description="Choose who is currently using the app on this device. New items and purchases will use that member by default.">
+        description="Choose who is using this device now."
+        icon={<Ionicons name="person-circle-outline" size={20} color={theme.primaryStrong} />}>
         <View style={styles.rowWrap}>
           {snapshot.members.map((member) => (
             <PillButton
@@ -535,7 +583,8 @@ export default function HouseholdScreen() {
 
       <SectionCard
         title="Shopping reminders"
-        description="Set lightweight recurring reminders for staples so the basket nudges the household at the right time without becoming a full planner.">
+        description="Set lightweight reminders for regularly needed items."
+        icon={<Ionicons name="notifications-outline" size={20} color={theme.primaryStrong} />}>
         <View style={styles.formGrid}>
           <View style={styles.gridFieldBlock}>
             <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Reminder</Text>
@@ -869,12 +918,14 @@ export default function HouseholdScreen() {
 
       <SectionCard
         title="Household roster"
-        description="Owners can transfer ownership when another member should manage household settings.">
+        description="Owners can transfer ownership or remove people who no longer need access."
+        icon={<Ionicons name="people-outline" size={20} color={theme.primaryStrong} />}>
         {snapshot.members.map((member) => {
           const isSelected = member.id === selectedMemberId;
           const isOwner = member.role === 'Owner';
           const canTransferOwnership =
             session?.memberRole === 'Owner' && member.id !== session.memberId && !isOwner;
+          const canRemoveMember = canTransferOwnership;
 
           return (
             <View
@@ -926,14 +977,24 @@ export default function HouseholdScreen() {
                   <Text style={[styles.roleTagText, { color: theme.text }]}>Shopper</Text>
                 </View>
               ) : null}
-              {canTransferOwnership ? (
+              {canTransferOwnership || canRemoveMember ? (
                 <View style={styles.memberAction}>
-                  <ActionButton
-                    label="Make owner"
-                    tone="secondary"
-                    onPress={() => handleTransferOwnership(member.id)}
-                    disabled={isSaving}
-                  />
+                  {canTransferOwnership ? (
+                    <ActionButton
+                      label="Make owner"
+                      tone="secondary"
+                      onPress={() => handleTransferOwnership(member.id)}
+                      disabled={isSaving}
+                    />
+                  ) : null}
+                  {canRemoveMember ? (
+                    <ActionButton
+                      label={memberBeingRemovedId === member.id ? 'Removing...' : 'Remove'}
+                      tone="danger"
+                      onPress={() => handleRemoveMember(member.id, member.name)}
+                      disabled={isSaving}
+                    />
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -1096,6 +1157,7 @@ const styles = StyleSheet.create({
   },
   memberRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.three,
     borderWidth: 1,
@@ -1121,6 +1183,7 @@ const styles = StyleSheet.create({
   },
   memberAction: {
     minWidth: 130,
+    gap: Spacing.two,
   },
   memberName: {
     fontFamily: Fonts.sans,

@@ -38,18 +38,20 @@ function getConfiguredAdMobAppId(platform: 'android' | 'ios') {
 const filteredPlugins = (baseExpoConfig.plugins ?? []).filter(
   (entry: unknown) =>
     !isPluginEntry(entry, 'react-native-google-mobile-ads') &&
-    !isPluginEntry(entry, 'expo-build-properties')
+    !isPluginEntry(entry, 'expo-build-properties') &&
+    !isPluginEntry(entry, 'expo-notifications')
 );
-
-const notificationPlugin = filteredPlugins.some((entry: unknown) =>
-  isPluginEntry(entry, 'expo-notifications')
-)
-  ? []
-  : ['expo-notifications'];
 
 const configuredPlugins = [
   ...filteredPlugins,
-  ...notificationPlugin,
+  [
+    'expo-notifications',
+    {
+      icon: './assets/images/android-icon-monochrome.png',
+      color: '#1A4731',
+      defaultChannel: 'basket-status-v2',
+    },
+  ],
   [
     'react-native-google-mobile-ads',
     {

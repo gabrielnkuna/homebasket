@@ -1,1 +1,5 @@
-export { default } from '@/features/home-basket/presentation/screens/household-screen';
+import { Redirect } from 'expo-router';
+
+export default function LegacyHouseholdRedirect() {
+  return <Redirect href="/app/household" />;
+}

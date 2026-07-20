@@ -1,1 +1,5 @@
-export { default } from '@/features/home-basket/presentation/screens/trips-screen';
+import { Redirect } from 'expo-router';
+
+export default function LegacyTripsRedirect() {
+  return <Redirect href="/app/purchases" />;
+}

@@ -211,6 +211,7 @@ type HomeBasketStore = {
   saveBudgetCycleAnchorDay: (anchorDayInput: string) => Promise<void>;
   saveMonthlyBudget: (budgetInput: string) => Promise<void>;
   transferOwnership: (nextOwnerMemberId: string) => Promise<void>;
+  removeMember: (memberId: string) => Promise<void>;
   createHousehold: () => Promise<void>;
   joinHousehold: () => Promise<void>;
   signInWithAccount: () => Promise<void>;
@@ -234,6 +235,7 @@ type HomeBasketStore = {
   addTripItemsBackToBasket: (tripId: string) => Promise<void>;
   addTripItemBackToBasket: (tripId: string, purchasedItemId: string) => Promise<void>;
   addItem: () => Promise<void>;
+  mergeAddItemIntoExisting: (itemId: string) => Promise<string | null>;
   saveItemEdits: () => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
   toggleItemStatus: (itemId: string) => Promise<void>;
@@ -428,7 +430,7 @@ async function resolveSessionForAuthUser(authSession: HomeBasketAuthSession) {
 
   return {
     restoredSession,
-    activeSession: restoredSession ?? matchingStoredSession,
+    activeSession: restoredSession,
     restoreError,
   };
 }
@@ -454,52 +456,67 @@ async function activateSession(
     void flushPendingItemStatusUpdatesForHousehold(activeSession.householdId, set);
   }, pendingItemStatusFlushIntervalMs);
 
-  unsubscribe = homeBasketRepository.subscribe(session.householdId, (snapshot) => {
-    const snapshotWithPendingStatuses = applyPendingItemStatusOverrides(snapshot);
-    const activeMember = snapshotWithPendingStatuses.members.find(
-      (member) => member.id === activeSession.memberId
-    );
-    const nextSession = activeMember
-      ? {
-          ...activeSession,
-          memberName: activeMember.name,
-          memberRole: activeMember.role,
-        }
-      : activeSession;
-    const sessionChanged =
-      nextSession.memberName !== activeSession.memberName ||
-      nextSession.memberRole !== activeSession.memberRole;
+  unsubscribe = homeBasketRepository.subscribe(
+    session.householdId,
+    (snapshot) => {
+      const snapshotWithPendingStatuses = applyPendingItemStatusOverrides(snapshot);
+      const activeMember = snapshotWithPendingStatuses.members.find(
+        (member) => member.id === activeSession.memberId
+      );
+      const nextSession = activeMember
+        ? {
+            ...activeSession,
+            memberName: activeMember.name,
+            memberRole: activeMember.role,
+          }
+        : activeSession;
+      const sessionChanged =
+        nextSession.memberName !== activeSession.memberName ||
+        nextSession.memberRole !== activeSession.memberRole;
 
-    if (sessionChanged) {
-      activeSession = nextSession;
-      void saveStoredHouseholdSession(nextSession);
-      void accessRepository.syncSession(nextSession);
+      if (sessionChanged) {
+        activeSession = nextSession;
+        void saveStoredHouseholdSession(nextSession);
+        void accessRepository.syncSession(nextSession);
+      }
+
+      const preferredMemberId = snapshotWithPendingStatuses.members.find(
+        (member) => member.id === activeSession.memberId
+      )?.id;
+      const fallbackMemberId = preferredMemberId ?? snapshotWithPendingStatuses.members[0]?.id ?? null;
+
+      set((state) => ({
+        snapshot: snapshotWithPendingStatuses,
+        session: activeSession,
+        isReady: true,
+        isBootstrapping: false,
+        error: null,
+        notice: null,
+        selectedMemberId: snapshotWithPendingStatuses.members.some(
+          (member) => member.id === state.selectedMemberId
+        )
+          ? state.selectedMemberId
+          : fallbackMemberId,
+        tripDraft: {
+          ...state.tripDraft,
+          store: state.tripDraft.store || snapshotWithPendingStatuses.household.primaryStore,
+        },
+      }));
+      void flushPendingItemStatusUpdatesForHousehold(activeSession.householdId, set);
+    },
+    () => {
+      void clearStoredHouseholdSession();
+      stopSubscription();
+      set({
+        ...resetHouseholdRuntimeState(),
+        isReady: true,
+        isBootstrapping: false,
+        isSaving: false,
+        error: 'This device no longer has access to that household.',
+        notice: null,
+      });
     }
-
-    const preferredMemberId = snapshotWithPendingStatuses.members.find(
-      (member) => member.id === activeSession.memberId
-    )?.id;
-    const fallbackMemberId = preferredMemberId ?? snapshotWithPendingStatuses.members[0]?.id ?? null;
-
-    set((state) => ({
-      snapshot: snapshotWithPendingStatuses,
-      session: activeSession,
-      isReady: true,
-      isBootstrapping: false,
-      error: null,
-      notice: null,
-      selectedMemberId: snapshotWithPendingStatuses.members.some(
-        (member) => member.id === state.selectedMemberId
-      )
-        ? state.selectedMemberId
-        : fallbackMemberId,
-      tripDraft: {
-        ...state.tripDraft,
-        store: state.tripDraft.store || snapshotWithPendingStatuses.household.primaryStore,
-      },
-    }));
-    void flushPendingItemStatusUpdatesForHousehold(activeSession.householdId, set);
-  });
+  );
 
   set({
     session: activeSession,
@@ -1031,6 +1048,74 @@ export const useHomeBasketStore = create<HomeBasketStore>((set, get) => ({
           error instanceof Error
             ? error.message
             : 'Unable to transfer household ownership right now.',
+        notice: null,
+      });
+    }
+  },
+  async removeMember(memberId) {
+    const state = get();
+    const snapshot = state.snapshot;
+    const session = state.session;
+
+    if (!snapshot || !session) {
+      return;
+    }
+
+    if (session.memberRole !== 'Owner') {
+      set({ error: 'Only the household owner can remove a member.', notice: null });
+      return;
+    }
+
+    const member = snapshot.members.find((candidate) => candidate.id === memberId);
+
+    if (!member) {
+      set({ error: 'That household member no longer exists.', notice: null });
+      return;
+    }
+
+    if (member.id === session.memberId || member.role === 'Owner') {
+      set({
+        error: 'Transfer ownership before removing the current owner.',
+        notice: null,
+      });
+      return;
+    }
+
+    try {
+      set({ isSaving: true, error: null, notice: null });
+      await homeBasketRepository.removeMember(
+        snapshot.household.id,
+        session.memberId,
+        memberId
+      );
+      set((latestState) => ({
+        isSaving: false,
+        snapshot: latestState.snapshot
+          ? {
+              ...latestState.snapshot,
+              household:
+                latestState.snapshot.household.shopperOfWeekMemberId === memberId
+                  ? {
+                      ...latestState.snapshot.household,
+                      shopperOfWeekMemberId: session.memberId,
+                    }
+                  : latestState.snapshot.household,
+              members: latestState.snapshot.members.filter(
+                (candidate) => candidate.id !== memberId
+              ),
+            }
+          : null,
+        selectedMemberId:
+          latestState.selectedMemberId === memberId
+            ? session.memberId
+            : latestState.selectedMemberId,
+        error: null,
+        notice: `${member.name} was removed from this household.`,
+      }));
+    } catch (error) {
+      set({
+        isSaving: false,
+        error: error instanceof Error ? error.message : 'Unable to remove that member right now.',
         notice: null,
       });
     }
@@ -1730,6 +1815,39 @@ export const useHomeBasketStore = create<HomeBasketStore>((set, get) => ({
         error: error instanceof Error ? error.message : 'Unable to add that item right now.',
         notice: null,
       });
+    }
+  },
+  async mergeAddItemIntoExisting(itemId) {
+    const state = get();
+    const snapshot = state.snapshot;
+    const item = snapshot?.items.find((candidate) => candidate.id === itemId);
+
+    if (!snapshot || !item) {
+      set({ error: 'That shopping item no longer exists.', notice: null });
+      return null;
+    }
+
+    try {
+      set({ isSaving: true, error: null, notice: null });
+      const mergedQuantity = await homeBasketRepository.increaseItemQuantity(
+        snapshot.household.id,
+        itemId,
+        state.addItemDraft.quantity.trim() || '1'
+      );
+      set({
+        addItemDraft: defaultAddItemDraft,
+        isSaving: false,
+        error: null,
+        notice: `${item.name} was already listed, so its quantity is now ${mergedQuantity}.`,
+      });
+      return mergedQuantity;
+    } catch (error) {
+      set({
+        isSaving: false,
+        error: error instanceof Error ? error.message : 'Unable to increase that quantity.',
+        notice: null,
+      });
+      return null;
     }
   },
   async saveItemEdits() {

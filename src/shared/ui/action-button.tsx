@@ -1,5 +1,5 @@
-import React from 'react';
-import { Platform, Pressable, StyleSheet, Text } from 'react-native';
+import React, { ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -8,7 +8,8 @@ type ActionButtonProps = {
   label: string;
   onPress?: () => void;
   disabled?: boolean;
-  tone?: 'primary' | 'secondary';
+  tone?: 'primary' | 'secondary' | 'danger';
+  icon?: ReactNode;
 };
 
 export function ActionButton({
@@ -16,10 +17,12 @@ export function ActionButton({
   onPress,
   disabled = false,
   tone = 'primary',
+  icon,
 }: ActionButtonProps) {
   const theme = useTheme();
-  const backgroundColor = tone === 'primary' ? theme.primary : theme.surfaceMuted;
-  const textColor = tone === 'primary' ? '#FFFFFF' : theme.text;
+  const backgroundColor =
+    tone === 'primary' ? theme.primary : tone === 'danger' ? theme.danger : theme.surfaceMuted;
+  const textColor = tone === 'secondary' ? theme.text : '#FFFFFF';
 
   return (
     <Pressable
@@ -31,11 +34,15 @@ export function ActionButton({
         styles.button,
         {
           backgroundColor,
-          borderColor: tone === 'primary' ? theme.primaryStrong : theme.border,
+          borderColor:
+            tone === 'primary' ? theme.primaryStrong : tone === 'danger' ? theme.danger : theme.border,
           opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
         },
       ]}>
-      <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+      <View style={styles.content}>
+        {icon}
+        <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -53,5 +60,11 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 14,
     fontWeight: '800',
+  },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
   },
 });

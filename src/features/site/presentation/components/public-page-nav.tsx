@@ -22,6 +22,11 @@ export function PublicPageNav({ active }: PublicPageNavProps) {
         onPress={() => openPath('/')}
       />
       <NavChip
+        label="Open app"
+        active={false}
+        onPress={() => openPath(HOME_BASKET_ROUTES.app)}
+      />
+      <NavChip
         label="About"
         active={active === 'about'}
         onPress={() => openPath(HOME_BASKET_ROUTES.about)}

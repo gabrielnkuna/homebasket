@@ -1,5 +1,6 @@
 import { addShoppingItem } from '@/features/home-basket/application/add-shopping-item';
 import { normalizeBudgetCycleAnchorDay } from '@/features/home-basket/application/budget-cycle';
+import { mergeShoppingQuantities } from '@/features/home-basket/application/merge-shopping-quantity';
 import { completeShoppingTrip } from '@/features/home-basket/application/complete-shopping-trip';
 import { deleteShoppingItem } from '@/features/home-basket/application/delete-shopping-item';
 import {
@@ -147,6 +148,43 @@ export function createInMemoryHomeBasketRepository(
       });
       notifyHousehold(database, householdId);
     },
+    async removeMember(householdId, currentOwnerMemberId, memberId) {
+      const snapshot = requireHousehold(database, householdId);
+      const currentOwner = snapshot.members.find((member) => member.id === currentOwnerMemberId);
+      const member = snapshot.members.find((candidate) => candidate.id === memberId);
+
+      if (!currentOwner || currentOwner.role !== 'Owner') {
+        throw new Error('Only the household owner can remove a member.');
+      }
+
+      if (!member) {
+        throw new Error('That household member no longer exists.');
+      }
+
+      if (member.id === currentOwnerMemberId || member.role === 'Owner') {
+        throw new Error('Transfer ownership before removing the current owner.');
+      }
+
+      database.households.set(householdId, {
+        ...snapshot,
+        household: {
+          ...snapshot.household,
+          shopperOfWeekMemberId:
+            snapshot.household.shopperOfWeekMemberId === memberId
+              ? currentOwnerMemberId
+              : snapshot.household.shopperOfWeekMemberId,
+        },
+        members: snapshot.members.filter((candidate) => candidate.id !== memberId),
+      });
+
+      for (const [authUserId, membership] of database.userMemberships.entries()) {
+        if (membership.householdId === householdId && membership.memberId === memberId) {
+          database.userMemberships.delete(authUserId);
+        }
+      }
+
+      notifyHousehold(database, householdId);
+    },
     async addItem(householdId, input: AddItemInput) {
       const snapshot = requireHousehold(database, householdId);
       database.households.set(
@@ -180,6 +218,29 @@ export function createInMemoryHomeBasketRepository(
       const snapshot = requireHousehold(database, householdId);
       database.households.set(householdId, updateShoppingItem(snapshot, itemId, input));
       notifyHousehold(database, householdId);
+    },
+    async increaseItemQuantity(householdId, itemId, addedQuantity) {
+      const snapshot = requireHousehold(database, householdId);
+      const item = snapshot.items.find((candidate) => candidate.id === itemId);
+
+      if (!item) {
+        throw new Error('That shopping item no longer exists.');
+      }
+
+      const mergedQuantity = mergeShoppingQuantities(item.quantity, addedQuantity);
+
+      if (!mergedQuantity) {
+        throw new Error('Open the existing item and edit its quantity because the units differ.');
+      }
+
+      database.households.set(householdId, {
+        ...snapshot,
+        items: snapshot.items.map((candidate) =>
+          candidate.id === itemId ? { ...candidate, quantity: mergedQuantity } : candidate
+        ),
+      });
+      notifyHousehold(database, householdId);
+      return mergedQuantity;
     },
     async deleteItem(householdId, itemId: string) {
       const snapshot = requireHousehold(database, householdId);

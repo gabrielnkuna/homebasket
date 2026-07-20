@@ -54,14 +54,14 @@ export default function OnboardingScreen() {
   return (
     <ScreenShell
       eyebrow="Shared household shopping list"
-      title="Welcome to Home Basket"
+      title="Start your basket"
       headerArt={<BrandHero width={180} />}
       headerAccessory={<BrandBadge />}
-      subtitle="Create a household, join one with an invite code, or restore an existing account."
+      subtitle="Create a household, join with a code, or sign back in."
     >
       <SectionCard
-        title="Choose how this device joins the household"
-        description="Start a new household, join one with an invite code, or restore an existing account.">
+        title="Start here"
+        description="Choose one option for this device.">
         <View style={styles.rowWrap}>
           <PillButton
             label="Create household"
@@ -105,7 +105,7 @@ export default function OnboardingScreen() {
       {syncMode === 'firestore' && onboardingMode === 'restore' ? (
         <SectionCard
           title="Restore an existing account"
-          description="If you already linked an email and password on another device, sign in here and Home Basket will try to reopen the same household automatically.">
+          description="Sign in to reopen the household linked to your account.">
           {authSession?.provider === 'firebase-email-password' && authSession.email ? (
             <View
               style={[
@@ -205,7 +205,7 @@ export default function OnboardingScreen() {
       {onboardingMode === 'create' ? (
         <SectionCard
           title="Create a new household"
-          description="This creates the first member, the shared household profile, and an invite code for everyone else.">
+          description="Name the household and its first member. Budget and store are optional.">
           <View style={styles.formGrid}>
             <View style={styles.gridFieldBlock}>
               <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Household name</Text>
@@ -262,7 +262,7 @@ export default function OnboardingScreen() {
                 ]}
               />
               <Text style={[styles.demoHintCopy, { color: theme.textMuted }]}>
-                Leave this blank if you want to start simple. You can switch budget tracking on later from Household.
+                Leave blank to start without budget tracking.
               </Text>
               {showBudgetCurrencySelector ? (
                 <View style={styles.fieldBlock}>
@@ -295,7 +295,7 @@ export default function OnboardingScreen() {
                 ]}
               />
               <Text style={[styles.demoHintCopy, { color: theme.textMuted }]}>
-                Budgets and spend cycles will start on this pay day each month, not on the 1st.
+                Your monthly spend cycle starts on this day.
               </Text>
             </View>
           </View>
@@ -319,7 +319,7 @@ export default function OnboardingScreen() {
               ]}
             />
             <Text style={[styles.demoHintCopy, { color: theme.textMuted }]}>
-              Optional. Add it only if the household usually shops in one place.
+              Add this only if you usually shop in one place.
             </Text>
           </View>
 
@@ -336,7 +336,7 @@ export default function OnboardingScreen() {
       ) : onboardingMode === 'join' ? (
         <SectionCard
           title="Join with invite code"
-          description="Use the invite from the household owner or main shopper. This device will reconnect to the same household automatically.">
+          description="Enter the code shared by a household member.">
           <View style={styles.formGrid}>
             <View style={styles.gridFieldBlock}>
               <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Invite code</Text>

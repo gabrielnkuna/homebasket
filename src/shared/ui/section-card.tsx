@@ -8,6 +8,7 @@ type SectionCardProps = {
   title?: string;
   description?: string;
   tone?: 'default' | 'muted' | 'emphasis' | 'accent';
+  icon?: ReactNode;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
@@ -16,6 +17,7 @@ export function SectionCard({
   title,
   description,
   tone = 'default',
+  icon,
   children,
   style,
 }: SectionCardProps) {
@@ -41,7 +43,12 @@ export function SectionCard({
       ]}>
       {title ? (
         <View style={styles.header}>
-          <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+          <View style={styles.titleRow}>
+            {icon ? (
+              <View style={[styles.icon, { backgroundColor: theme.surfaceMuted }]}>{icon}</View>
+            ) : null}
+            <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+          </View>
           {description ? (
             <Text style={[styles.description, { color: theme.textMuted }]}>{description}</Text>
           ) : null}
@@ -62,7 +69,20 @@ const styles = StyleSheet.create({
   header: {
     gap: Spacing.one,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: {
+    flex: 1,
     fontFamily: Fonts.rounded,
     fontSize: 22,
     fontWeight: '800',
