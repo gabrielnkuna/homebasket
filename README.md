@@ -9,6 +9,7 @@ Home Basket is a cross-platform household grocery app built for Android first, w
 - Purchase logging with total-spend tracking
 - Bought items clear only when a purchase is recorded
 - Simple household roster so one device can act as different family members or shoppers
+- Home Basket Lens receipt reading and basket reconciliation powered by GPT-5.6 Sol
 
 ## Why Firestore
 
@@ -39,6 +40,8 @@ src/
   shared/
     format/                  Currency and date helpers
     ui/                      Reusable layout and card components
+functions/
+  src/                       Authenticated receipt-analysis backend
 ```
 
 ## Commands
@@ -49,6 +52,8 @@ npm run web
 npm run android
 npm run test
 npm run typecheck
+npm run functions:test
+npm run deploy:hackathon
 ```
 
 ## MVP launch docs
@@ -73,6 +78,7 @@ npm run typecheck
 - [Privacy policy starter](./docs/privacy-policy-starter.md)
 - [Terms and disclaimer starter](./docs/terms-and-disclaimer-starter.md)
 - [Release QA checklist](./docs/release-qa-checklist.md)
+- [Home Basket Lens architecture and demo](./docs/home-basket-lens.md)
 
 ## Firebase setup
 

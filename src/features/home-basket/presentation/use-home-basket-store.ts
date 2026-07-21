@@ -738,9 +738,20 @@ export const useHomeBasketStore = create<HomeBasketStore>((set, get) => ({
   },
   applyReceiptDetectedItems() {
     const state = get();
-    const detectedItems = normalizeTripPurchasedItems(state.tripDraft.receiptAnalysis?.items ?? []);
+    const analysisItems = state.tripDraft.receiptAnalysis?.items ?? [];
+    const detectedItems = normalizeTripPurchasedItems(
+      analysisItems.filter((item) => item.reconciliationStatus !== 'matched')
+    );
 
     if (detectedItems.length === 0) {
+      if (analysisItems.some((item) => item.reconciliationStatus === 'matched')) {
+        set({
+          error: null,
+          notice: 'Every clear receipt line already matches an item in the bought basket.',
+        });
+        return;
+      }
+
       set({
         error: 'No confident receipt items are ready to apply yet.',
         notice: null,
@@ -1414,6 +1425,7 @@ export const useHomeBasketStore = create<HomeBasketStore>((set, get) => ({
     const snapshot = state.snapshot;
 
     if (
+      !snapshot ||
       !state.tripDraft.receiptBase64 ||
       !state.tripDraft.receiptMimeType ||
       !state.tripDraft.receiptPreviewUri
@@ -1428,12 +1440,15 @@ export const useHomeBasketStore = create<HomeBasketStore>((set, get) => ({
     try {
       set({ isAnalyzingReceipt: true, error: null, notice: null });
       const analysis = await analyzeReceiptImage({
+        householdId: snapshot.household.id,
         base64: state.tripDraft.receiptBase64,
         mimeType: state.tripDraft.receiptMimeType,
       });
 
       set((currentState) => {
-        const detectedItems = normalizeTripPurchasedItems(analysis.items);
+        const detectedItems = normalizeTripPurchasedItems(
+          analysis.items.filter((item) => item.reconciliationStatus !== 'matched')
+        );
         const hasReviewedItems =
           normalizeTripPurchasedItems(currentState.tripDraft.purchasedItemsDraft).length > 0;
         const shouldAutofillStore =

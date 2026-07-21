@@ -106,4 +106,43 @@ describe('normalizeReceiptAnalysis', () => {
       items: [],
     });
   });
+
+  it('preserves Basket Lens reconciliation metadata', () => {
+    const result = normalizeReceiptAnalysis({
+      provider: 'openai',
+      model: 'gpt-5.6-sol',
+      currencyCode: 'zar',
+      summary: 'One bought basket item matched.',
+      confidence: 0.93,
+      matchedBasketItemsCount: 1,
+      reviewItemsCount: 0,
+      items: [
+        {
+          name: 'Fresh milk',
+          quantity: '1',
+          category: 'Dairy',
+          lineTotal: 29.99,
+          confidence: 0.97,
+          matchedBasketItemId: 'milk-1',
+          reconciliationStatus: 'matched',
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      provider: 'openai',
+      model: 'gpt-5.6-sol',
+      currencyCode: 'ZAR',
+      summary: 'One bought basket item matched.',
+      confidence: 0.93,
+      matchedBasketItemsCount: 1,
+      reviewItemsCount: 0,
+    });
+    expect(result.items[0]).toMatchObject({
+      name: 'Fresh milk',
+      lineTotalCents: 2999,
+      matchedBasketItemId: 'milk-1',
+      reconciliationStatus: 'matched',
+    });
+  });
 });

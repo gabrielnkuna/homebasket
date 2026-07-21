@@ -46,6 +46,7 @@ tmp_store_assets_v2/
 # typescript
 *.tsbuildinfo
 coverage/
+functions/lib/
 
 app-example
 

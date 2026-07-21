@@ -2,7 +2,10 @@ import {
   inferShoppingCategoryFromText,
   normalizeShoppingCategoryLabel,
 } from '@/features/home-basket/application/resolve-shopping-category';
-import { ReceiptAnalysis } from '@/features/home-basket/domain/models';
+import {
+  ReceiptAnalysis,
+  ReceiptAnalysisItem,
+} from '@/features/home-basket/domain/models';
 import { parseLooseCurrencyToCents } from '@/shared/format/currency';
 
 type ReceiptAnalysisCandidate = {
@@ -10,6 +13,13 @@ type ReceiptAnalysisCandidate = {
   totalSpend?: unknown;
   totalSpendText?: unknown;
   totalCandidates?: unknown;
+  currencyCode?: unknown;
+  summary?: unknown;
+  confidence?: unknown;
+  provider?: unknown;
+  model?: unknown;
+  matchedBasketItemsCount?: unknown;
+  reviewItemsCount?: unknown;
   items?: unknown;
 };
 
@@ -193,7 +203,26 @@ function inferQuantityFromName(name: string) {
   };
 }
 
-function normalizeReceiptItem(candidate: unknown) {
+function normalizeOptionalString(value: unknown, maxLength: number) {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+
+  const cleanedValue = value.trim().replace(/\s+/g, ' ');
+  return cleanedValue ? cleanedValue.slice(0, maxLength) : undefined;
+}
+
+function normalizeConfidence(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : undefined;
+}
+
+function normalizeCount(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function normalizeReceiptItem(candidate: unknown): ReceiptAnalysisItem | null {
   if (!candidate || typeof candidate !== 'object') {
     return null;
   }
@@ -222,11 +251,21 @@ function normalizeReceiptItem(candidate: unknown) {
     providedCategory && providedCategory !== 'Other'
       ? providedCategory
       : inferShoppingCategoryFromText(name);
+  const requestedStatus = item.reconciliationStatus;
+  const reconciliationStatus =
+    requestedStatus === 'matched' || requestedStatus === 'new' || requestedStatus === 'review'
+      ? requestedStatus
+      : undefined;
+  const matchedBasketItemId = normalizeOptionalString(item.matchedBasketItemId, 160);
 
   return {
     name,
     quantity,
     category: category || 'Other',
+    lineTotalCents: parseTotalSpendCents(item.lineTotal),
+    confidence: normalizeConfidence(item.confidence),
+    matchedBasketItemId,
+    reconciliationStatus,
   };
 }
 
@@ -240,6 +279,13 @@ export function normalizeReceiptAnalysis(candidate: ReceiptAnalysisCandidate): R
   return {
     merchantName,
     detectedTotalSpendCents,
+    currencyCode: normalizeOptionalString(candidate.currencyCode, 3)?.toUpperCase(),
+    summary: normalizeOptionalString(candidate.summary, 180),
+    confidence: normalizeConfidence(candidate.confidence),
+    provider: candidate.provider === 'openai' ? 'openai' : undefined,
+    model: normalizeOptionalString(candidate.model, 80),
+    matchedBasketItemsCount: normalizeCount(candidate.matchedBasketItemsCount),
+    reviewItemsCount: normalizeCount(candidate.reviewItemsCount),
     items,
   };
 }

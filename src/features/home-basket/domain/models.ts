@@ -57,11 +57,22 @@ export interface ReceiptAnalysisItem {
   name: string;
   category: ShoppingCategory;
   quantity: string;
+  lineTotalCents?: number;
+  confidence?: number;
+  matchedBasketItemId?: string;
+  reconciliationStatus?: 'matched' | 'new' | 'review';
 }
 
 export interface ReceiptAnalysis {
   merchantName?: string;
   detectedTotalSpendCents?: number;
+  currencyCode?: string;
+  summary?: string;
+  confidence?: number;
+  provider?: 'openai';
+  model?: string;
+  matchedBasketItemsCount?: number;
+  reviewItemsCount?: number;
   items: ReceiptAnalysisItem[];
 }
 

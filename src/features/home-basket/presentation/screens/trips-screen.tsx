@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
@@ -10,11 +10,6 @@ import { buildTripPurchasedItems } from '@/features/home-basket/application/trip
 import { buildTripsScreenModel } from '@/features/home-basket/presentation/selectors';
 import { HouseholdInviteAction } from '@/features/home-basket/presentation/components/household-invite-action';
 import { useHomeBasketStore } from '@/features/home-basket/presentation/use-home-basket-store';
-import { canAnalyzeReceipts } from '@/features/home-basket/infrastructure/receipt-analysis';
-import {
-  getAdvancedReceiptTranscriptionMessage,
-  getReceiptAnalysisCapabilities,
-} from '@/features/home-basket/infrastructure/receipt-analysis-capabilities';
 import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency } from '@/shared/format/currency';
 import { formatLongDate, formatShortDate } from '@/shared/format/date';
@@ -31,9 +26,6 @@ import { showInterstitialAdIfReady } from '@/shared/ads';
 export default function TripsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const receiptAnalysisCapabilities = getReceiptAnalysisCapabilities({
-    standardReadAvailable: canAnalyzeReceipts,
-  });
   const snapshot = useHomeBasketStore((state) => state.snapshot);
   const invite = useHomeBasketStore((state) => state.invite);
   const selectedMemberId = useHomeBasketStore((state) => state.selectedMemberId);
@@ -60,6 +52,34 @@ export default function TripsScreen() {
   const readyItemsSectionRef = React.useRef<View | null>(null);
   const [expandedPurchaseItemIds, setExpandedPurchaseItemIds] = React.useState<string[]>([]);
   const [readyItemsScrollSignal, setReadyItemsScrollSignal] = React.useState<number | null>(null);
+  const lensScanProgress = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    if (!isAnalyzingReceipt) {
+      lensScanProgress.stopAnimation();
+      lensScanProgress.setValue(0);
+      return;
+    }
+
+    const scanAnimation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(lensScanProgress, {
+          toValue: 1,
+          duration: 1250,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(lensScanProgress, {
+          toValue: 0,
+          duration: 1250,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    scanAnimation.start();
+
+    return () => scanAnimation.stop();
+  }, [isAnalyzingReceipt, lensScanProgress]);
   const togglePurchaseItemsExpanded = React.useCallback((tripId: string) => {
     setExpandedPurchaseItemIds((currentTripIds) =>
       currentTripIds.includes(tripId)
@@ -329,7 +349,30 @@ export default function TripsScreen() {
                   borderColor: theme.border,
                 },
               ]}>
-              <Image source={{ uri: tripDraft.receiptPreviewUri }} style={styles.receiptPreviewImage} />
+              <View style={styles.receiptImageFrame}>
+                <Image
+                  source={{ uri: tripDraft.receiptPreviewUri }}
+                  style={styles.receiptPreviewImage}
+                />
+                {isAnalyzingReceipt ? (
+                  <Animated.View
+                    style={[
+                      styles.lensScanLine,
+                      {
+                        backgroundColor: theme.accent,
+                        transform: [
+                          {
+                            translateY: lensScanProgress.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [4, 80],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
               <View style={styles.receiptPreviewCopy}>
                 <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>
                   {tripDraft.receiptFileName ?? 'Receipt ready'}
@@ -346,33 +389,56 @@ export default function TripsScreen() {
           )}
           <View
             style={[
-              styles.receiptCapabilityCard,
+              styles.lensCard,
               {
-                backgroundColor: theme.surfaceMuted,
-                borderColor: theme.border,
+                backgroundColor: theme.accentSoft,
+                borderColor: theme.accent,
               },
             ]}>
-            <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>Receipt AI modes</Text>
-            {receiptAnalysisCapabilities.map((capability) => (
-              <View key={capability.id} style={styles.receiptCapabilityRow}>
-                <Text style={[styles.capabilityLabel, { color: theme.text }]}>
-                  {capability.label} -{' '}
-                  {capability.status === 'available'
-                    ? 'Active now'
-                    : capability.status === 'reserved'
-                      ? 'Reserved'
-                      : 'Manual only'}
-                </Text>
-                <Text style={[styles.receiptPreviewMeta, { color: theme.textMuted }]}>
-                  {capability.description}
-                </Text>
+            <View style={styles.lensEyebrowRow}>
+              <Ionicons name="sparkles" size={16} color={theme.primaryStrong} />
+              <Text style={[styles.lensEyebrow, { color: theme.primaryStrong }]}>HOME BASKET LENS</Text>
+              <View style={[styles.lensModelPill, { backgroundColor: theme.primaryStrong }]}>
+                <Text style={[styles.lensModelText, { color: theme.background }]}>GPT-5.6</Text>
               </View>
-            ))}
+            </View>
+            <Text style={[styles.lensTitle, { color: theme.text }]}>Receipt to reviewed basket</Text>
+            <Text style={[styles.receiptPreviewMeta, { color: theme.textMuted }]}>
+              Reads receipts from around the world, finds the final total, and reconciles each clear
+              line with items already marked bought. You review everything before it is recorded.
+            </Text>
+            <View style={styles.lensFeatureRow}>
+              {[
+                ['storefront-outline', 'Merchant'],
+                ['cash-outline', 'Final total'],
+                ['git-compare-outline', 'Basket match'],
+              ].map(([icon, label]) => (
+                <View
+                  key={label}
+                  style={[
+                    styles.lensFeaturePill,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}>
+                  <Ionicons
+                    name={icon as React.ComponentProps<typeof Ionicons>['name']}
+                    size={14}
+                    color={theme.primary}
+                  />
+                  <Text style={[styles.lensFeatureText, { color: theme.text }]}>{label}</Text>
+                </View>
+              ))}
+            </View>
           </View>
           {isAnalyzingReceipt ? (
-            <Text style={[styles.supportText, { color: theme.textMuted }]}>
-              Reading the receipt for merchant name, total amount, and line items...
-            </Text>
+            <View style={styles.lensWorkingRow}>
+              <Ionicons name="scan-outline" size={20} color={theme.accent} />
+              <View style={styles.lensWorkingCopy}>
+                <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>Lens is reading the slip</Text>
+                <Text style={[styles.receiptPreviewMeta, { color: theme.textMuted }]}>
+                  Finding products, checking totals, and matching the household basket.
+                </Text>
+              </View>
+            </View>
           ) : null}
           {!isAnalyzingReceipt && tripDraft.receiptAnalysis ? (
             <View
@@ -383,9 +449,17 @@ export default function TripsScreen() {
                   borderColor: theme.border,
                 },
               ]}>
-              <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>
-                Receipt extraction
-              </Text>
+              <View style={styles.lensResultHeading}>
+                <View style={styles.lensResultTitleRow}>
+                  <Ionicons name="checkmark-circle" size={20} color={theme.success} />
+                  <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>Lens review ready</Text>
+                </View>
+                <Text style={[styles.lensConfidence, { color: theme.textMuted }]}>
+                  {tripDraft.receiptAnalysis.confidence !== undefined
+                    ? `${Math.round(tripDraft.receiptAnalysis.confidence * 100)}% receipt confidence`
+                    : 'Review before saving'}
+                </Text>
+              </View>
               <Text style={[styles.receiptPreviewMeta, { color: theme.textMuted }]}>
                 {tripDraft.receiptAnalysis.merchantName
                   ? `${tripDraft.receiptAnalysis.merchantName} - `
@@ -394,20 +468,76 @@ export default function TripsScreen() {
                   ? `Detected total ${formatCurrency(tripDraft.receiptAnalysis.detectedTotalSpendCents, snapshot.household.currencyCode)}`
                   : 'No confident total was extracted'}
               </Text>
-              {!tripDraft.receiptAnalysis.detectedTotalSpendCents ? (
-                <Text style={[styles.tripItems, { color: theme.textMuted }]}>
-                  {getAdvancedReceiptTranscriptionMessage()}
+              {tripDraft.receiptAnalysis.summary ? (
+                <Text style={[styles.tripItems, { color: theme.text }]}>
+                  {tripDraft.receiptAnalysis.summary}
                 </Text>
               ) : null}
+              <View style={styles.lensStatsRow}>
+                <View style={[styles.lensStat, { backgroundColor: theme.surfaceMuted }]}>
+                  <Text style={[styles.lensStatValue, { color: theme.text }]}>
+                    {tripDraft.receiptAnalysis.items.length}
+                  </Text>
+                  <Text style={[styles.lensStatLabel, { color: theme.textMuted }]}>Lines</Text>
+                </View>
+                <View style={[styles.lensStat, { backgroundColor: theme.primarySoft }]}>
+                  <Text style={[styles.lensStatValue, { color: theme.text }]}>
+                    {tripDraft.receiptAnalysis.matchedBasketItemsCount ??
+                      tripDraft.receiptAnalysis.items.filter(
+                        (item) => item.reconciliationStatus === 'matched'
+                      ).length}
+                  </Text>
+                  <Text style={[styles.lensStatLabel, { color: theme.textMuted }]}>Matched</Text>
+                </View>
+                <View style={[styles.lensStat, { backgroundColor: theme.accentSoft }]}>
+                  <Text style={[styles.lensStatValue, { color: theme.text }]}>
+                    {tripDraft.receiptAnalysis.reviewItemsCount ??
+                      tripDraft.receiptAnalysis.items.filter(
+                        (item) => item.reconciliationStatus === 'review'
+                      ).length}
+                  </Text>
+                  <Text style={[styles.lensStatLabel, { color: theme.textMuted }]}>Check</Text>
+                </View>
+              </View>
               {tripDraft.receiptAnalysis.items.length > 0 ? (
                 <View style={styles.receiptItemList}>
-                  {tripDraft.receiptAnalysis.items.map((item, index) => (
-                    <Text
-                      key={`${item.name}-${index}`}
-                      style={[styles.tripItems, { color: theme.textMuted }]}>
-                      {item.name} - {item.quantity} - {item.category}
-                    </Text>
-                  ))}
+                  {tripDraft.receiptAnalysis.items.map((item, index) => {
+                    const status = item.reconciliationStatus ?? 'review';
+                    const statusLabel =
+                      status === 'matched' ? 'Basket match' : status === 'new' ? 'New line' : 'Check';
+                    const statusBackground =
+                      status === 'matched'
+                        ? theme.primarySoft
+                        : status === 'new'
+                          ? theme.surfaceMuted
+                          : theme.accentSoft;
+
+                    return (
+                      <View
+                        key={`${item.name}-${index}`}
+                        style={[styles.lensItemRow, { borderColor: theme.border }]}>
+                        <View style={styles.lensItemCopy}>
+                          <Text style={[styles.receiptPreviewTitle, { color: theme.text }]}>
+                            {item.name}
+                          </Text>
+                          <Text style={[styles.receiptPreviewMeta, { color: theme.textMuted }]}>
+                            Qty {item.quantity} · {item.category}
+                            {item.lineTotalCents
+                              ? ` · ${formatCurrency(
+                                  item.lineTotalCents,
+                                  tripDraft.receiptAnalysis?.currencyCode ?? snapshot.household.currencyCode
+                                )}`
+                              : ''}
+                          </Text>
+                        </View>
+                        <View style={[styles.lensStatusPill, { backgroundColor: statusBackground }]}>
+                          <Text style={[styles.lensStatusText, { color: theme.text }]}>
+                            {statusLabel}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
                 </View>
               ) : (
                 <Text style={[styles.tripItems, { color: theme.textMuted }]}>
@@ -498,9 +628,11 @@ export default function TripsScreen() {
                 onPress={addTripPurchasedItemDraft}
                 disabled={isSaving || isAnalyzingReceipt}
               />
-              {tripDraft.receiptAnalysis?.items.length ? (
+              {tripDraft.receiptAnalysis?.items.some(
+                (item) => item.reconciliationStatus !== 'matched'
+              ) ? (
                 <ActionButton
-                  label="Use detected items"
+                  label="Use unmatched receipt lines"
                   tone="secondary"
                   onPress={applyReceiptDetectedItems}
                   disabled={isSaving || isAnalyzingReceipt}
@@ -852,6 +984,24 @@ const styles = StyleSheet.create({
     height: 88,
     borderRadius: Radii.medium,
   },
+  receiptImageFrame: {
+    width: 88,
+    height: 88,
+    borderRadius: Radii.medium,
+    overflow: 'hidden',
+  },
+  lensScanLine: {
+    position: 'absolute',
+    left: 5,
+    right: 5,
+    top: 0,
+    height: 2,
+    borderRadius: Radii.pill,
+    shadowColor: '#D5A64B',
+    shadowOpacity: 0.9,
+    shadowRadius: 7,
+    elevation: 5,
+  },
   receiptPreviewCopy: {
     flex: 1,
     gap: Spacing.one,
@@ -862,19 +1012,133 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.two,
   },
-  receiptCapabilityCard: {
+  lensCard: {
     borderWidth: 1,
     borderRadius: Radii.medium,
-    padding: Spacing.three,
+    padding: Spacing.four,
     gap: Spacing.two,
   },
-  receiptCapabilityRow: {
-    gap: Spacing.one,
+  lensEyebrowRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
-  capabilityLabel: {
+  lensEyebrow: {
     fontFamily: Fonts.sans,
-    fontSize: 14,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+  },
+  lensModelPill: {
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 4,
+  },
+  lensModelText: {
+    fontFamily: Fonts.sans,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  lensTitle: {
+    fontFamily: Fonts.rounded,
+    fontSize: 21,
+    fontWeight: '900',
+  },
+  lensFeatureRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+    paddingTop: Spacing.one,
+  },
+  lensFeaturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  lensFeatureText: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  lensWorkingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  lensWorkingCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  lensResultHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  lensResultTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  lensConfidence: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
     fontWeight: '700',
+  },
+  lensStatsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  lensStat: {
+    minWidth: 78,
+    flexGrow: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    gap: 1,
+  },
+  lensStatValue: {
+    fontFamily: Fonts.rounded,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  lensStatLabel: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  lensItemRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderTopWidth: 1,
+    paddingTop: Spacing.two,
+  },
+  lensItemCopy: {
+    flex: 1,
+    minWidth: 180,
+    gap: 1,
+  },
+  lensStatusPill: {
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 5,
+  },
+  lensStatusText: {
+    fontFamily: Fonts.sans,
+    fontSize: 11,
+    fontWeight: '900',
   },
   receiptItemList: {
     gap: Spacing.one,
